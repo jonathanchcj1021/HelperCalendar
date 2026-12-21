@@ -1,0 +1,11 @@
+.superpowers/
+.DS_Store
+xcuserdata/
+*.xcuserstate
+DerivedData/
+.build/
+local.properties
+.gradle/
+**/build/
+.env
+.env.*
