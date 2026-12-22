@@ -20,7 +20,7 @@ Start local Supabase, apply migrations, serve Edge Functions, and run unit tests
 ```bash
 npx supabase start
 npx supabase db reset
-npx supabase functions serve
+npx supabase functions serve --no-verify-jwt
 deno test supabase/tests
 ```
 
@@ -34,7 +34,7 @@ After `supabase start`, run `npx supabase status` and copy the **API URL** and *
 
 ### Edge Functions and JWT verification
 
-v1 clients authenticate with a **custom household session token** (`Authorization: Bearer <session_token>` from `create-household` / `join-household`), not Supabase Auth JWTs. For **local** `supabase functions serve` and **hosted** projects, each function must accept those requests without Supabase JWT verification. In `supabase/config.toml`, set `verify_jwt = false` for every function (or use the dashboard equivalent when deploying):
+v1 clients authenticate with a **custom household session token** (`Authorization: Bearer <session_token>` from `create-household` / `join-household`), not Supabase Auth JWTs. For **local** `supabase functions serve --no-verify-jwt` and **hosted** projects, each function must accept those requests without Supabase JWT verification. This repo’s `supabase/config.toml` sets `verify_jwt = false` for every function (use the dashboard equivalent when deploying if you omit the stanzas):
 
 ```toml
 [functions.create-household]
@@ -75,7 +75,7 @@ Successful and error JSON responses from Edge Functions include an **`X-Correlat
 - `correlation_id` — same value as the header
 - `details` — optional object (may be empty)
 
-Example check against a running local stack:
+Example check against a running local stack (with `npx supabase functions serve --no-verify-jwt`, or `verify_jwt = false` in `config.toml`):
 
 ```bash
 curl -i -X POST "http://127.0.0.1:54321/functions/v1/join-household" \
@@ -92,7 +92,7 @@ Point both apps at your project (local or hosted).
 
 ### iOS
 
-Edit `ios/HelperCalendar/Info.plist` keys **`SUPABASE_URL`** and **`SUPABASE_ANON_KEY`**, or set environment variables **`SUPABASE_URL`** / **`SUPABASE_ANON_KEY`** when launching from Xcode (they override the plist). `AppConfig.swift` reads plist first, then env.
+Edit `ios/HelperCalendar/Info.plist` keys **`SUPABASE_URL`** and **`SUPABASE_ANON_KEY`**, or set environment variables **`SUPABASE_URL`** / **`SUPABASE_ANON_KEY`** when launching from Xcode. `AppConfig.swift` resolves each value in order: **environment variables first**, then **Info.plist**, then built-in placeholder fallbacks.
 
 For Simulator, use the URL from `npx supabase status` (often `http://127.0.0.1:54321`). `NSAllowsArbitraryLoads` is enabled for local HTTP.
 
@@ -142,7 +142,7 @@ Debug APK: `android/app/build/outputs/apk/debug/app-debug.apk` — sideload for 
 
 ## End-to-end verification (manual)
 
-1. **Backend:** `npx supabase start`, `db reset`, `functions serve`; `deno test supabase/tests` → all pass.
+1. **Backend:** `npx supabase start`, `db reset`, `functions serve --no-verify-jwt`; `deno test supabase/tests` → all pass.
 2. **Configure** both apps with URL and anon key from `supabase status`.
 3. **Phone A:** Create household with a PIN; note **`household_id`** and helper code from the response / Settings.
 4. **Phone B (family):** Join with same `household_id`, PIN, mode employer.
