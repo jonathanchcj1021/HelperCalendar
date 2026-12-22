@@ -82,3 +82,8 @@ alter table tasks enable row level security;
 alter table task_completions enable row level security;
 alter table meals enable row level security;
 alter table notes enable row level security;
+
+alter publication supabase_realtime add table tasks;
+alter publication supabase_realtime add table task_completions;
+alter publication supabase_realtime add table meals;
+alter publication supabase_realtime add table notes;
