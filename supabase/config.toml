@@ -1,0 +1,7 @@
+project_id = "helper-calendar"
+
+[api]
+enabled = true
+
+[db]
+major_version = 15
