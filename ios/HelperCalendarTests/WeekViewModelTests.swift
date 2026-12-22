@@ -195,6 +195,41 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertEqual(online, NetworkMonitor.shared.isOnline)
     }
 
+    @MainActor
+    func testNetworkObserverIsRestoredAfterVisibleSessionRestart() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek()
+        api.isOffline = false
+        let monitor = FakeNetworkMonitor(isOnline: true)
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek()),
+            networkMonitor: monitor
+        )
+
+        XCTAssertEqual(monitor.observerCount, 1)
+        XCTAssertFalse(viewModel.isOffline)
+
+        viewModel.stopVisibleSession()
+        XCTAssertEqual(monitor.observerCount, 0)
+
+        monitor.setOnline(false)
+        await Task.yield()
+        XCTAssertFalse(viewModel.isOffline)
+
+        await viewModel.startVisibleSession()
+        XCTAssertEqual(monitor.observerCount, 1)
+        XCTAssertTrue(viewModel.isOffline)
+
+        monitor.setOnline(true)
+        await waitForOffline(viewModel, expected: false)
+        XCTAssertTrue(viewModel.canWrite)
+
+        monitor.setOnline(false)
+        await waitForOffline(viewModel, expected: true)
+        XCTAssertFalse(viewModel.canWrite)
+    }
+
     func testFailedTranslationNoteKeepsUntranslatedFlag() {
         let note = WeekNote(
             id: "note-1",
@@ -273,14 +308,35 @@ private final class FakeWeekCache: WeekCaching {
 
 private final class FakeNetworkMonitor: ConnectivityMonitoring {
     var isOnline: Bool
+    private var observers: [UUID: (Bool) -> Void] = [:]
+
+    var observerCount: Int { observers.count }
 
     init(isOnline: Bool) {
         self.isOnline = isOnline
     }
 
     func addObserver(_ handler: @escaping (Bool) -> Void) -> UUID {
-        UUID()
+        let id = UUID()
+        observers[id] = handler
+        return id
     }
 
-    func removeObserver(_ id: UUID) {}
+    func removeObserver(_ id: UUID) {
+        observers[id] = nil
+    }
+
+    func setOnline(_ online: Bool) {
+        isOnline = online
+        observers.values.forEach { $0(online) }
+    }
+}
+
+@MainActor
+private func waitForOffline(_ viewModel: WeekViewModel, expected: Bool, file: StaticString = #filePath, line: UInt = #line) async {
+    for _ in 0..<50 {
+        if viewModel.isOffline == expected { return }
+        await Task.yield()
+    }
+    XCTAssertEqual(viewModel.isOffline, expected, file: file, line: line)
 }

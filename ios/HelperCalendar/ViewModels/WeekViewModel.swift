@@ -75,16 +75,12 @@ final class WeekViewModel: ObservableObject {
         if !WeekCalendar.datesInWeek(starting: weekStart).contains(selectedDate) {
             selectedDate = weekStart
         }
-        networkObserverId = resolvedMonitor.addObserver { [weak self] online in
-            Task { @MainActor in
-                self?.isOffline = !online
-            }
-        }
-        isOffline = resolvedAPI.isOffline
+        startNetworkObserver()
     }
 
     func startVisibleSession() async {
         role = sessionStore.session?.role ?? role
+        startNetworkObserver()
         await loadWeek()
         api.subscribeToPlanChanges { [weak self] in
             Task { @MainActor in
@@ -283,6 +279,17 @@ final class WeekViewModel: ObservableObject {
                 ? WeekCalendar.todayString()
                 : weekStart
         }
+    }
+
+    private func startNetworkObserver() {
+        if networkObserverId == nil {
+            networkObserverId = networkMonitor.addObserver { [weak self] online in
+                Task { @MainActor in
+                    self?.isOffline = !online
+                }
+            }
+        }
+        isOffline = api.isOffline || !networkMonitor.isOnline
     }
 
     private func startPolling() {
