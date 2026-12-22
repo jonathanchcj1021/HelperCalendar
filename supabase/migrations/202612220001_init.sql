@@ -83,6 +83,12 @@ alter table task_completions enable row level security;
 alter table meals enable row level security;
 alter table notes enable row level security;
 
+-- Realtime is published so a later authenticated channel can subscribe.
+-- v1 clients use a custom household session, not Supabase Auth. RLS stays
+-- enabled and there are no public SELECT policies, so anon/authenticated
+-- clients cannot receive these events or write with the anon key. Writes
+-- stay behind Edge Functions with the service role. Tasks 5-6 must reload
+-- get-week after mutations and poll get-week while the week screen is visible.
 alter publication supabase_realtime add table tasks;
 alter publication supabase_realtime add table task_completions;
 alter publication supabase_realtime add table meals;

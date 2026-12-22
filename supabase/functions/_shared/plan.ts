@@ -1,5 +1,5 @@
 import { isUuid } from "./session.ts";
-import { sundayOf } from "./week.ts";
+import { dateInWeek, sundayOf } from "./week.ts";
 
 export const WEEK_PLAN_CONFLICT = "household_id,week_start";
 export const TASK_COMPLETION_CONFLICT = "task_id,completion_date";
@@ -18,6 +18,33 @@ export function notesWeekPath(householdId: string, weekStart: string): string {
   return `notes?household_id=eq.${householdId}&note_date=gte.${weekStart}&note_date=lte.${weekEnd}&select=*`;
 }
 
+export function mealsWeekPath(weekPlanId: string, householdId: string, weekStart: string): string {
+  const weekEnd = sundayOf(weekStart);
+  return `meals?week_plan_id=eq.${weekPlanId}&household_id=eq.${householdId}&meal_date=gte.${weekStart}&meal_date=lte.${weekEnd}&select=*`;
+}
+
+export function mealsInWeek<T extends { meal_date?: string }>(meals: T[], weekStart: string): T[] {
+  return meals.filter((meal) => typeof meal.meal_date === "string" && dateInWeek(meal.meal_date, weekStart));
+}
+
+export function getWeekBody<TTask, TMeal, TNote>(
+  weekStart: string,
+  weekPlanId: string,
+  role: string,
+  tasks: TTask[],
+  meals: TMeal[],
+  notes: TNote[],
+): {
+  week_start: string;
+  week_plan_id: string;
+  role: string;
+  tasks: TTask[];
+  meals: TMeal[];
+  notes: TNote[];
+} {
+  return { week_start: weekStart, week_plan_id: weekPlanId, role, tasks, meals, notes };
+}
+
 export function completionsWeekPath(taskIds: string[], weekStart: string): string | null {
   const ids = taskIds.filter((id) => isUuid(id));
   if (ids.length === 0) return null;
@@ -27,6 +54,14 @@ export function completionsWeekPath(taskIds: string[], weekStart: string): strin
 
 export function householdRowPath(table: "tasks" | "meals" | "week_plans", id: string, householdId: string): string {
   return `${table}?id=eq.${id}&household_id=eq.${householdId}&select=id`;
+}
+
+export function householdTaskPath(id: string, householdId: string): string {
+  return `tasks?id=eq.${id}&household_id=eq.${householdId}&select=id,repeats_weekly,repeat_days,task_date`;
+}
+
+export function householdWeekPlanPath(id: string, householdId: string): string {
+  return `week_plans?id=eq.${id}&household_id=eq.${householdId}&select=id,week_start`;
 }
 
 export function belongsToHousehold(

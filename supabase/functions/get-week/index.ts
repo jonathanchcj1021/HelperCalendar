@@ -2,6 +2,9 @@ import { errorBody, jsonResponse, logJson, withHandler, writeFailedResponse } fr
 import {
   asRows,
   completionsWeekPath,
+  getWeekBody,
+  mealsInWeek,
+  mealsWeekPath,
   notesWeekPath,
   readRows,
   upsertPath,
@@ -43,7 +46,19 @@ Deno.serve((req) =>
     if (!session || !isUuid(session.household_id)) {
       return jsonResponse(errorBody("UNAUTHENTICATED", "Join the household first", correlationId), 401, correlationId);
     }
-    const body = req.method === "POST" ? await req.json() : {};
+    let body: { week_start?: unknown } = {};
+    if (req.method === "POST") {
+      try {
+        const parsed = await req.json();
+        if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+          body = parsed as { week_start?: unknown };
+        } else {
+          return jsonResponse(errorBody("INVALID_REQUEST", "Request body must be a JSON object", correlationId), 400, correlationId);
+        }
+      } catch {
+        return jsonResponse(errorBody("INVALID_REQUEST", "Request body must be JSON", correlationId), 400, correlationId);
+      }
+    }
     let weekStart = mondayOf(new Date());
     if (body.week_start != null) {
       if (!isMondayWeekStart(body.week_start)) {
@@ -95,14 +110,13 @@ Deno.serve((req) =>
       }
       completions = completionRows;
     }
-    const mealsRes = await rest(
-      `meals?week_plan_id=eq.${plan.id}&household_id=eq.${session.household_id}&select=*`,
-    );
-    const meals = await readRows<unknown>(mealsRes);
-    if (!meals) {
+    const mealsRes = await rest(mealsWeekPath(plan.id, session.household_id, weekStart));
+    const mealRows = await readRows<{ meal_date?: string }>(mealsRes);
+    if (!mealRows) {
       logJson(correlationId, "error", "meals_read_failed", { status: mealsRes.status });
       return writeFailedResponse(correlationId, "Unable to load week");
     }
+    const meals = mealsInWeek(mealRows, weekStart);
     const notesRes = await rest(notesWeekPath(session.household_id, weekStart));
     const notes = await readRows<unknown>(notesRes);
     if (!notes) {
@@ -116,6 +130,6 @@ Deno.serve((req) =>
         expanded.push({ ...task, date, completed: done });
       }
     }
-    return jsonResponse({ week_start: weekStart, role: session.role, tasks: expanded, meals, notes }, 200, correlationId);
+    return jsonResponse(getWeekBody(weekStart, plan.id, session.role, expanded, meals, notes), 200, correlationId);
   })
 );

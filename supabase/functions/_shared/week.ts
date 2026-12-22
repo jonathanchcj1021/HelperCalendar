@@ -44,6 +44,34 @@ export function weekdayIndexMonday0(date: Date): number {
   return day === 0 ? 6 : day - 1;
 }
 
+export function isMealSlot(value: unknown): value is "breakfast" | "lunch" | "dinner" {
+  return value === "breakfast" || value === "lunch" || value === "dinner";
+}
+
+export function isRequiredText(value: unknown): value is string {
+  return typeof value === "string" && value.trim().length > 0;
+}
+
+export function isBoolean(value: unknown): value is boolean {
+  return typeof value === "boolean";
+}
+
+export function isRepeatDays(value: unknown): value is boolean[] {
+  return Array.isArray(value) && value.length === 7 && value.every((day) => typeof day === "boolean");
+}
+
+export function taskOccursOn(
+  task: { repeats_weekly: boolean; repeat_days: boolean[]; task_date: string | null },
+  date: string,
+): boolean {
+  if (!isIsoDate(date)) return false;
+  if (task.repeats_weekly) {
+    if (!Array.isArray(task.repeat_days)) return false;
+    return Boolean(task.repeat_days[weekdayIndexMonday0(new Date(`${date}T00:00:00Z`))]);
+  }
+  return task.task_date === date;
+}
+
 export function expandRepeatingTask(repeatDays: boolean[], weekStart: string): string[] {
   const start = new Date(`${weekStart}T00:00:00Z`);
   const dates: string[] = [];

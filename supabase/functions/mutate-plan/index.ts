@@ -3,6 +3,8 @@ import {
   asRows,
   hasAffectedRows,
   householdRowPath,
+  householdTaskPath,
+  householdWeekPlanPath,
   isTaskUpdate,
   MEAL_CONFLICT,
   readRows,
@@ -11,6 +13,15 @@ import {
 } from "../_shared/plan.ts";
 import { hashToken, isUuid } from "../_shared/session.ts";
 import { translatePair } from "../_shared/translate.ts";
+import {
+  dateInWeek,
+  isBoolean,
+  isIsoDate,
+  isMealSlot,
+  isRepeatDays,
+  isRequiredText,
+  taskOccursOn,
+} from "../_shared/week.ts";
 
 const helperActions = new Set(["toggle_task", "toggle_meal", "add_note"]);
 
@@ -35,6 +46,18 @@ type MutatePayload = {
   note_date?: string;
 };
 
+type TaskOccurrence = {
+  id: string;
+  repeats_weekly: boolean;
+  repeat_days: boolean[];
+  task_date: string | null;
+};
+
+type WeekPlanRow = {
+  id: string;
+  week_start: string;
+};
+
 async function rest(path: string, init: RequestInit = {}) {
   const url = Deno.env.get("SUPABASE_URL")!;
   const key = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
@@ -46,6 +69,10 @@ async function rest(path: string, init: RequestInit = {}) {
 
 function invalidId(correlationId: string): Response {
   return jsonResponse(errorBody("INVALID_ID", "Invalid id", correlationId), 400, correlationId);
+}
+
+function invalidRequest(correlationId: string, message: string): Response {
+  return jsonResponse(errorBody("INVALID_REQUEST", message, correlationId), 400, correlationId);
 }
 
 function notFound(correlationId: string): Response {
@@ -74,21 +101,41 @@ Deno.serve((req) =>
     if (!session || !isUuid(session.household_id)) {
       return jsonResponse(errorBody("UNAUTHENTICATED", "Join the household first", correlationId), 401, correlationId);
     }
-    const payload = await req.json() as MutatePayload;
+    let payload: MutatePayload;
+    try {
+      const parsed = await req.json();
+      if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+        return invalidRequest(correlationId, "Request body must be a JSON object");
+      }
+      payload = parsed as MutatePayload;
+    } catch {
+      return invalidRequest(correlationId, "Request body must be JSON");
+    }
     if (session.role === "helper" && !helperActions.has(payload.action ?? "")) {
       return jsonResponse(errorBody("FORBIDDEN", "Helper cannot edit the plan", correlationId), 403, correlationId);
     }
     if (payload.action === "upsert_task") {
-      const translated = await translatePair(String(payload.original_text ?? ""));
+      if (!isRequiredText(payload.original_text)) {
+        return invalidRequest(correlationId, "original_text is required");
+      }
+      const repeatsWeekly = Boolean(payload.repeats_weekly);
+      if (repeatsWeekly) {
+        if (!isRepeatDays(payload.repeat_days) || !payload.repeat_days.some(Boolean)) {
+          return invalidRequest(correlationId, "repeat_days must enable at least one weekday");
+        }
+      } else if (!isIsoDate(payload.task_date)) {
+        return invalidRequest(correlationId, "task_date must be YYYY-MM-DD");
+      }
+      const translated = await translatePair(payload.original_text);
       const taskFields = {
         household_id: session.household_id,
         original_text: payload.original_text,
         text_zh_hant: translated.zhHant,
         text_en: translated.en,
         translation_failed: translated.failed,
-        task_date: payload.task_date ?? null,
-        repeats_weekly: Boolean(payload.repeats_weekly),
-        repeat_days: payload.repeat_days ?? [false, false, false, false, false, false, false],
+        task_date: repeatsWeekly ? (payload.task_date ?? null) : payload.task_date,
+        repeats_weekly: repeatsWeekly,
+        repeat_days: repeatsWeekly ? payload.repeat_days : [false, false, false, false, false, false, false],
       };
       let savedRes: Response;
       if (payload.id != null) {
@@ -123,12 +170,19 @@ Deno.serve((req) =>
     }
     if (payload.action === "toggle_task") {
       if (!isUuid(payload.task_id)) return invalidId(correlationId);
-      const owned = await confirmHouseholdRow("tasks", payload.task_id, session.household_id);
-      if (owned === "error") {
+      if (!isIsoDate(payload.date)) return invalidRequest(correlationId, "date must be YYYY-MM-DD");
+      if (!isBoolean(payload.completed)) return invalidRequest(correlationId, "completed must be a boolean");
+      const taskRes = await rest(householdTaskPath(payload.task_id, session.household_id));
+      const taskRows = await readRows<TaskOccurrence>(taskRes);
+      if (!taskRows) {
         logJson(correlationId, "error", "toggle_task_lookup_failed", { household_id: session.household_id });
         return writeFailedResponse(correlationId, "Unable to toggle task");
       }
-      if (owned === "missing") return notFound(correlationId);
+      const task = taskRows[0];
+      if (!task) return notFound(correlationId);
+      if (!taskOccursOn(task, payload.date)) {
+        return invalidRequest(correlationId, "date must be a day this task occurs");
+      }
       const savedRes = await rest(upsertPath("task_completions", TASK_COMPLETION_CONFLICT), {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=representation" },
@@ -143,14 +197,26 @@ Deno.serve((req) =>
     }
     if (payload.action === "upsert_meal") {
       if (!isUuid(payload.week_plan_id)) return invalidId(correlationId);
-      const owned = await confirmHouseholdRow("week_plans", payload.week_plan_id, session.household_id);
-      if (owned === "error") {
+      if (!isRequiredText(payload.dish_original)) {
+        return invalidRequest(correlationId, "dish_original is required");
+      }
+      if (!isIsoDate(payload.meal_date)) return invalidRequest(correlationId, "meal_date must be YYYY-MM-DD");
+      if (!isMealSlot(payload.meal_slot)) {
+        return invalidRequest(correlationId, "meal_slot must be breakfast, lunch, or dinner");
+      }
+      const planRes = await rest(householdWeekPlanPath(payload.week_plan_id, session.household_id));
+      const planRows = await readRows<WeekPlanRow>(planRes);
+      if (!planRows) {
         logJson(correlationId, "error", "upsert_meal_lookup_failed", { household_id: session.household_id });
         return writeFailedResponse(correlationId, "Unable to save meal");
       }
-      if (owned === "missing") return notFound(correlationId);
-      const dish = await translatePair(String(payload.dish_original ?? ""));
-      const notes = await translatePair(payload.notes_original ?? "");
+      const plan = planRows[0];
+      if (!plan) return notFound(correlationId);
+      if (!dateInWeek(payload.meal_date, plan.week_start)) {
+        return invalidRequest(correlationId, "meal_date must be inside the week plan Monday-Sunday window");
+      }
+      const dish = await translatePair(payload.dish_original);
+      const notes = await translatePair(typeof payload.notes_original === "string" ? payload.notes_original : "");
       const savedRes = await rest(upsertPath("meals", MEAL_CONFLICT), {
         method: "POST",
         headers: { Prefer: "resolution=merge-duplicates,return=representation" },
@@ -162,7 +228,7 @@ Deno.serve((req) =>
           dish_original: payload.dish_original,
           dish_zh_hant: dish.zhHant,
           dish_en: dish.en,
-          notes_original: payload.notes_original ?? "",
+          notes_original: typeof payload.notes_original === "string" ? payload.notes_original : "",
           notes_zh_hant: notes.zhHant,
           notes_en: notes.en,
           meal_time: payload.meal_time ?? null,
@@ -183,6 +249,7 @@ Deno.serve((req) =>
     }
     if (payload.action === "toggle_meal") {
       if (!isUuid(payload.meal_id)) return invalidId(correlationId);
+      if (!isBoolean(payload.cooked)) return invalidRequest(correlationId, "cooked must be a boolean");
       const owned = await confirmHouseholdRow("meals", payload.meal_id, session.household_id);
       if (owned === "error") {
         logJson(correlationId, "error", "toggle_meal_lookup_failed", { household_id: session.household_id });
@@ -206,6 +273,10 @@ Deno.serve((req) =>
       return jsonResponse(savedRows[0], 200, correlationId);
     }
     if (payload.action === "add_note") {
+      if (!isRequiredText(payload.original_text)) {
+        return invalidRequest(correlationId, "original_text is required");
+      }
+      if (!isIsoDate(payload.note_date)) return invalidRequest(correlationId, "note_date must be YYYY-MM-DD");
       if (payload.task_id != null && !isUuid(payload.task_id)) return invalidId(correlationId);
       if (payload.meal_id != null && !isUuid(payload.meal_id)) return invalidId(correlationId);
       if (payload.task_id) {
@@ -224,7 +295,7 @@ Deno.serve((req) =>
         }
         if (owned === "missing") return notFound(correlationId);
       }
-      const translated = await translatePair(String(payload.original_text ?? ""));
+      const translated = await translatePair(payload.original_text);
       const savedRes = await rest("notes", {
         method: "POST",
         body: JSON.stringify({
