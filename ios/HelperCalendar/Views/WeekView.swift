@@ -1,0 +1,414 @@
+import SwiftUI
+
+struct WeekView: View {
+    @EnvironmentObject private var sessionStore: SessionStore
+    @StateObject private var viewModel = WeekViewModel()
+    @State private var showAddTask = false
+    @State private var showAddMeal = false
+    @State private var editingTask: WeekTask?
+    @State private var editingMeal: WeekMeal?
+    @State private var noteText = ""
+
+    var body: some View {
+        NavigationStack {
+            VStack(spacing: 0) {
+                header
+                if viewModel.isOffline {
+                    offlineBanner
+                }
+                dayStrip
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        mealsSection
+                        tasksSection
+                        notesSection
+                        if let error = viewModel.errorMessage, !viewModel.isOffline {
+                            Text(error)
+                                .font(AppTheme.captionFont)
+                                .foregroundStyle(.red)
+                        }
+                    }
+                    .padding(16)
+                }
+            }
+            .background(AppTheme.background)
+            .navigationBarHidden(true)
+            .sheet(isPresented: $showAddTask) {
+                TaskEditorSheet(viewModel: viewModel, task: nil)
+                    .environmentObject(sessionStore)
+            }
+            .sheet(item: $editingTask) { task in
+                TaskEditorSheet(viewModel: viewModel, task: task)
+                    .environmentObject(sessionStore)
+            }
+            .sheet(isPresented: $showAddMeal) {
+                MealEditorSheet(viewModel: viewModel, meal: nil)
+                    .environmentObject(sessionStore)
+            }
+            .sheet(item: $editingMeal) { meal in
+                MealEditorSheet(viewModel: viewModel, meal: meal)
+                    .environmentObject(sessionStore)
+            }
+            .task {
+                await viewModel.startVisibleSession()
+            }
+            .onDisappear {
+                viewModel.stopVisibleSession()
+            }
+        }
+    }
+
+    private var header: some View {
+        HStack {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(roleLabel)
+                    .font(AppTheme.captionFont)
+                    .foregroundStyle(Color.white.opacity(0.8))
+                Text(L10n.t("week.title", language: sessionStore.language))
+                    .font(AppTheme.titleFont)
+                    .foregroundStyle(.white)
+            }
+            Spacer()
+        }
+        .padding(20)
+        .background(AppTheme.header)
+    }
+
+    private var roleLabel: String {
+        viewModel.role == .helper
+            ? L10n.t("role.helper", language: sessionStore.language)
+            : L10n.t("role.family", language: sessionStore.language)
+    }
+
+    private var offlineBanner: some View {
+        Text(L10n.t("error.offline_cached", language: sessionStore.language))
+            .font(AppTheme.captionFont)
+            .foregroundStyle(AppTheme.warning)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .background(AppTheme.warningBackground)
+    }
+
+    private var dayStrip: some View {
+        HStack(spacing: 6) {
+            ForEach(Array(viewModel.weekDates.enumerated()), id: \.offset) { index, date in
+                Button {
+                    viewModel.selectDate(date)
+                } label: {
+                    VStack(spacing: 4) {
+                        Text(weekdayLabel(index))
+                            .font(.system(size: 14, weight: .bold))
+                        Text(dayNumber(date))
+                            .font(.system(size: 18, weight: .bold))
+                    }
+                    .frame(maxWidth: .infinity)
+                    .padding(.vertical, 10)
+                    .foregroundStyle(viewModel.selectedDate == date ? Color.white : AppTheme.text)
+                    .background(viewModel.selectedDate == date ? AppTheme.header : AppTheme.dayIdle)
+                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                }
+            }
+        }
+        .padding(12)
+    }
+
+    private var mealsSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L10n.t("week.meals", language: sessionStore.language))
+                    .font(AppTheme.headingFont)
+                    .foregroundStyle(AppTheme.accent)
+                Spacer()
+                if viewModel.canEditPlan {
+                    Button(L10n.t("week.add_meal", language: sessionStore.language)) {
+                        showAddMeal = true
+                    }
+                    .font(AppTheme.captionFont)
+                    .disabled(!viewModel.canWrite)
+                }
+            }
+            if viewModel.selectedMeals.isEmpty {
+                Text(L10n.t("week.no_meals", language: sessionStore.language))
+                    .font(AppTheme.bodyFont)
+                    .foregroundStyle(AppTheme.muted)
+            }
+            ForEach(viewModel.selectedMeals) { meal in
+                mealCard(meal)
+            }
+        }
+    }
+
+    private func mealCard(_ meal: WeekMeal) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack {
+                Text(slotLabel(meal.slot) + (meal.mealTime.map { " · \($0)" } ?? "") + (meal.cooked ? " · \(L10n.t("week.cooked", language: sessionStore.language))" : ""))
+                    .font(AppTheme.captionFont)
+                    .foregroundStyle(AppTheme.accent)
+                Spacer()
+                if viewModel.canEditPlan {
+                    Button(L10n.t("week.edit", language: sessionStore.language)) {
+                        editingMeal = meal
+                    }
+                    .font(AppTheme.captionFont)
+                    .disabled(!viewModel.canWrite)
+                }
+            }
+            Text(meal.displayDish(language: sessionStore.language))
+                .font(AppTheme.bodyFont)
+                .foregroundStyle(AppTheme.text)
+            if !meal.notesOriginal.isEmpty {
+                Text(meal.displayNotes(language: sessionStore.language))
+                    .font(AppTheme.captionFont)
+                    .foregroundStyle(AppTheme.muted)
+            }
+            if meal.translationFailed {
+                Text(L10n.t("week.untranslated", language: sessionStore.language))
+                    .font(AppTheme.captionFont)
+                    .foregroundStyle(AppTheme.warning)
+            }
+            Button(meal.cooked ? L10n.t("week.mark_uncooked", language: sessionStore.language) : L10n.t("week.mark_cooked", language: sessionStore.language)) {
+                Task { await viewModel.toggleMeal(meal) }
+            }
+            .font(AppTheme.captionFont)
+            .disabled(!viewModel.canWrite)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(meal.cooked ? Color(red: 232 / 255, green: 246 / 255, blue: 238 / 255) : AppTheme.card)
+        .overlay(alignment: .leading) {
+            Rectangle().fill(AppTheme.accent).frame(width: 4)
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var tasksSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text(L10n.t("week.tasks", language: sessionStore.language))
+                    .font(AppTheme.headingFont)
+                    .foregroundStyle(AppTheme.accent)
+                Spacer()
+                if viewModel.canEditPlan {
+                    Button(L10n.t("week.add_task", language: sessionStore.language)) {
+                        showAddTask = true
+                    }
+                    .font(AppTheme.captionFont)
+                    .disabled(!viewModel.canWrite)
+                }
+            }
+            if viewModel.selectedTasks.isEmpty {
+                Text(L10n.t("week.no_tasks", language: sessionStore.language))
+                    .font(AppTheme.bodyFont)
+                    .foregroundStyle(AppTheme.muted)
+            }
+            ForEach(viewModel.selectedTasks) { task in
+                taskRow(task)
+            }
+        }
+    }
+
+    private func taskRow(_ task: WeekTask) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button {
+                Task { await viewModel.toggleTask(task) }
+            } label: {
+                Image(systemName: task.completed ? "checkmark.square.fill" : "square")
+                    .font(.system(size: 28, weight: .bold))
+                    .foregroundStyle(task.completed ? AppTheme.accent : AppTheme.header)
+            }
+            .disabled(!viewModel.canWrite)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Text(task.displayText(language: sessionStore.language))
+                    .font(AppTheme.bodyFont)
+                    .strikethrough(task.completed)
+                    .foregroundStyle(task.completed ? AppTheme.muted : AppTheme.text)
+                if task.translationFailed {
+                    Text(L10n.t("week.untranslated", language: sessionStore.language))
+                        .font(AppTheme.captionFont)
+                        .foregroundStyle(AppTheme.warning)
+                }
+            }
+            Spacer()
+            if viewModel.canEditPlan {
+                Button(L10n.t("week.edit", language: sessionStore.language)) {
+                    editingTask = task
+                }
+                .font(AppTheme.captionFont)
+                .disabled(!viewModel.canWrite)
+            }
+        }
+        .padding(14)
+        .background(AppTheme.card)
+        .clipShape(RoundedRectangle(cornerRadius: 12))
+    }
+
+    private var notesSection: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(L10n.t("week.notes", language: sessionStore.language))
+                .font(AppTheme.headingFont)
+                .foregroundStyle(AppTheme.accent)
+            ForEach(viewModel.selectedNotes) { note in
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(note.displayText(language: sessionStore.language))
+                        .font(AppTheme.bodyFont)
+                    if note.translationFailed {
+                        Text(L10n.t("week.untranslated", language: sessionStore.language))
+                            .font(AppTheme.captionFont)
+                            .foregroundStyle(AppTheme.warning)
+                    }
+                }
+                .padding(12)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppTheme.warningBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+            }
+            TextField(L10n.t("week.note_placeholder", language: sessionStore.language), text: $noteText)
+                .font(AppTheme.bodyFont)
+                .padding(12)
+                .background(AppTheme.card)
+                .clipShape(RoundedRectangle(cornerRadius: 12))
+                .disabled(!viewModel.canWrite)
+            Button(L10n.t("week.add_note", language: sessionStore.language)) {
+                Task {
+                    await viewModel.addNote(noteText)
+                    noteText = ""
+                }
+            }
+            .buttonStyle(PrimaryButtonStyle())
+            .disabled(!viewModel.canWrite)
+        }
+    }
+
+    private func weekdayLabel(_ index: Int) -> String {
+        let keys = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"]
+        return L10n.t(keys[index], language: sessionStore.language)
+    }
+
+    private func dayNumber(_ iso: String) -> String {
+        String(iso.suffix(2))
+    }
+
+    private func slotLabel(_ slot: MealSlot) -> String {
+        L10n.t("meal.\(slot.rawValue)", language: sessionStore.language)
+    }
+}
+
+private struct TaskEditorSheet: View {
+    @EnvironmentObject private var sessionStore: SessionStore
+    @ObservedObject var viewModel: WeekViewModel
+    let task: WeekTask?
+    @Environment(\.dismiss) private var dismiss
+    @State private var text = ""
+    @State private var repeatsWeekly = false
+    @State private var repeatDays = Array(repeating: false, count: 7)
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField(L10n.t("week.task_placeholder", language: sessionStore.language), text: $text)
+                    .font(AppTheme.bodyFont)
+                Toggle(L10n.t("week.repeats_weekly", language: sessionStore.language), isOn: $repeatsWeekly)
+                if repeatsWeekly {
+                    ForEach(0..<7, id: \.self) { index in
+                        Toggle(weekdayName(index), isOn: $repeatDays[index])
+                    }
+                }
+                if task != nil {
+                    Button(L10n.t("week.delete_task", language: sessionStore.language), role: .destructive) {
+                        Task {
+                            if let task {
+                                await viewModel.deleteTask(task)
+                            }
+                            dismiss()
+                        }
+                    }
+                }
+            }
+            .navigationTitle(task == nil ? L10n.t("week.add_task", language: sessionStore.language) : L10n.t("week.edit", language: sessionStore.language))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.t("common.cancel", language: sessionStore.language)) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.t("common.save", language: sessionStore.language)) {
+                        Task {
+                            await viewModel.saveTask(id: task?.id, text: text, repeatsWeekly: repeatsWeekly, repeatDays: repeatDays)
+                            dismiss()
+                        }
+                    }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite)
+                }
+            }
+            .onAppear {
+                if let task {
+                    text = task.originalText
+                    repeatsWeekly = task.repeatsWeekly ?? false
+                    if let days = task.repeatDays, days.count == 7 {
+                        repeatDays = days
+                    } else {
+                        let index = WeekCalendar.weekdayIndexMonday0(for: viewModel.selectedDate)
+                        repeatDays[index] = true
+                    }
+                } else {
+                    let index = WeekCalendar.weekdayIndexMonday0(for: viewModel.selectedDate)
+                    repeatDays[index] = true
+                }
+            }
+        }
+    }
+
+    private func weekdayName(_ index: Int) -> String {
+        let keys = ["day.mon", "day.tue", "day.wed", "day.thu", "day.fri", "day.sat", "day.sun"]
+        return L10n.t(keys[index], language: sessionStore.language)
+    }
+}
+
+private struct MealEditorSheet: View {
+    @EnvironmentObject private var sessionStore: SessionStore
+    @ObservedObject var viewModel: WeekViewModel
+    let meal: WeekMeal?
+    @Environment(\.dismiss) private var dismiss
+    @State private var slot: MealSlot = .lunch
+    @State private var dish = ""
+    @State private var notes = ""
+    @State private var mealTime = ""
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker(L10n.t("week.meals", language: sessionStore.language), selection: $slot) {
+                    Text(L10n.t("meal.breakfast", language: sessionStore.language)).tag(MealSlot.breakfast)
+                    Text(L10n.t("meal.lunch", language: sessionStore.language)).tag(MealSlot.lunch)
+                    Text(L10n.t("meal.dinner", language: sessionStore.language)).tag(MealSlot.dinner)
+                }
+                TextField(L10n.t("week.dish_placeholder", language: sessionStore.language), text: $dish)
+                TextField(L10n.t("week.meal_notes_placeholder", language: sessionStore.language), text: $notes)
+                TextField(L10n.t("week.meal_time_placeholder", language: sessionStore.language), text: $mealTime)
+            }
+            .navigationTitle(meal == nil ? L10n.t("week.add_meal", language: sessionStore.language) : L10n.t("week.edit", language: sessionStore.language))
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    Button(L10n.t("common.cancel", language: sessionStore.language)) { dismiss() }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.t("common.save", language: sessionStore.language)) {
+                        Task {
+                            await viewModel.saveMeal(slot: slot, dish: dish, notes: notes, mealTime: mealTime)
+                            dismiss()
+                        }
+                    }
+                    .disabled(dish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite)
+                }
+            }
+            .onAppear {
+                if let meal {
+                    slot = meal.slot
+                    dish = meal.dishOriginal
+                    notes = meal.notesOriginal
+                    mealTime = meal.mealTime ?? ""
+                }
+            }
+        }
+    }
+}
