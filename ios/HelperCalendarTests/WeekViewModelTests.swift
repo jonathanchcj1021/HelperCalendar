@@ -110,13 +110,112 @@ final class WeekViewModelTests: XCTestCase {
         await viewModel.loadWeek()
         XCTAssertEqual(viewModel.errorMessage, "Unable to load this week.")
     }
+
+    @MainActor
+    func testFailedWritesReturnFalseAndShowLocalizedError() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek()
+        api.mutateError = APIClientError.server(code: "WRITE_FAILED", message: "Unable to save meal")
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        let savedTask = await viewModel.saveTask(
+            id: nil,
+            text: "Sweep",
+            repeatsWeekly: false,
+            repeatDays: Array(repeating: false, count: 7)
+        )
+        XCTAssertFalse(savedTask)
+
+        let savedMeal = await viewModel.saveMeal(slot: .lunch, dish: "Rice", notes: "", mealTime: nil)
+        XCTAssertFalse(savedMeal)
+
+        let addedNote = await viewModel.addNote("Need fish")
+        XCTAssertFalse(addedNote)
+        XCTAssertEqual(viewModel.errorMessage, L10n.t("error.save_failed", language: SessionStore.shared.language))
+        XCTAssertNotEqual(viewModel.errorMessage, "Unable to save meal")
+    }
+
+    @MainActor
+    func testSuccessfulNoteWriteReturnsTrue() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        let addedNote = await viewModel.addNote("Need fish")
+        XCTAssertTrue(addedNote)
+        XCTAssertEqual(api.lastPayload?["action"] as? String, "add_note")
+    }
+
+    @MainActor
+    func testEmployerDeleteMealSendsDeleteMealAction() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        let deleted = await viewModel.deleteMeal(viewModel.meals[0])
+        XCTAssertTrue(deleted)
+        XCTAssertEqual(api.lastPayload?["action"] as? String, "delete_meal")
+        XCTAssertEqual(api.lastPayload?["meal_id"] as? String, "meal-1")
+    }
+
+    @MainActor
+    func testHelperCannotDeleteMeal() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek(role: .helper)
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek(role: .helper)),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        let deleted = await viewModel.deleteMeal(viewModel.meals[0])
+        XCTAssertFalse(deleted)
+        XCTAssertNil(api.lastPayload)
+    }
+
+    @MainActor
+    func testNetworkMonitorIsOnlineReadableOnMainActor() {
+        let online = NetworkMonitor.shared.isOnline
+        XCTAssertEqual(online, NetworkMonitor.shared.isOnline)
+    }
+
+    func testFailedTranslationNoteKeepsUntranslatedFlag() {
+        let note = WeekNote(
+            id: "note-1",
+            noteDate: "2026-12-21",
+            taskId: nil,
+            mealId: nil,
+            originalText: "No fish today",
+            textZhHant: nil,
+            textEn: nil,
+            translationFailed: true
+        )
+        XCTAssertTrue(note.translationFailed)
+        XCTAssertEqual(note.displayText(language: .en), "No fish today")
+    }
 }
 
-private func sampleWeek() -> WeekResponse {
+private func sampleWeek(role: UserRole = .employer) -> WeekResponse {
     WeekResponse(
         weekPlanId: "plan-1",
         weekStart: "2026-12-21",
-        role: .employer,
+        role: role,
         tasks: [],
         meals: [
             WeekMeal(

@@ -22,15 +22,26 @@ final class NetworkMonitor: ConnectivityMonitoring {
 
     private let monitor = NWPathMonitor()
     private let queue = DispatchQueue(label: "helpercalendar.network")
-    private(set) var isOnline = true
+    private let lock = NSLock()
+    private var online = true
     private var observers: [UUID: (Bool) -> Void] = [:]
+
+    var isOnline: Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        return online
+    }
 
     private init() {
         monitor.pathUpdateHandler = { [weak self] path in
-            let online = path.status == .satisfied
-            self?.isOnline = online
+            guard let self else { return }
+            let nextOnline = path.status == .satisfied
+            self.lock.lock()
+            self.online = nextOnline
+            let handlers = Array(self.observers.values)
+            self.lock.unlock()
             DispatchQueue.main.async {
-                self?.observers.values.forEach { $0(online) }
+                handlers.forEach { $0(nextOnline) }
             }
         }
         monitor.start(queue: queue)
@@ -39,12 +50,16 @@ final class NetworkMonitor: ConnectivityMonitoring {
     @discardableResult
     func addObserver(_ handler: @escaping (Bool) -> Void) -> UUID {
         let id = UUID()
+        lock.lock()
         observers[id] = handler
+        lock.unlock()
         return id
     }
 
     func removeObserver(_ id: UUID) {
+        lock.lock()
         observers[id] = nil
+        lock.unlock()
     }
 }
 

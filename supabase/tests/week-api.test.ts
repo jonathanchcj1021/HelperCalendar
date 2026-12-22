@@ -5,6 +5,7 @@ import {
   completionsWeekPath,
   getWeekBody,
   hasAffectedRows,
+  helperMayMutate,
   householdRowPath,
   householdTaskPath,
   householdWeekPlanPath,
@@ -120,13 +121,13 @@ Deno.test("PostgREST error objects are not treated as rows and zero-row writes f
 });
 
 Deno.test("helper allow-list stays toggle_task, toggle_meal, and add_note", () => {
-  const helperActions = new Set(["toggle_task", "toggle_meal", "add_note"]);
-  assertEquals(helperActions.has("toggle_task"), true);
-  assertEquals(helperActions.has("toggle_meal"), true);
-  assertEquals(helperActions.has("add_note"), true);
-  assertEquals(helperActions.has("upsert_task"), false);
-  assertEquals(helperActions.has("delete_task"), false);
-  assertEquals(helperActions.has("upsert_meal"), false);
+  assertEquals(helperMayMutate("toggle_task"), true);
+  assertEquals(helperMayMutate("toggle_meal"), true);
+  assertEquals(helperMayMutate("add_note"), true);
+  assertEquals(helperMayMutate("upsert_task"), false);
+  assertEquals(helperMayMutate("delete_task"), false);
+  assertEquals(helperMayMutate("upsert_meal"), false);
+  assertEquals(helperMayMutate("delete_meal"), false);
 });
 
 Deno.test("get-week returns week_plan_id for upsert_meal", () => {

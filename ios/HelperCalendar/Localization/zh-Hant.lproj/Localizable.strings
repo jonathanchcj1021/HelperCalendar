@@ -37,6 +37,7 @@
 "week.meal_time_placeholder" = "用餐時間";
 "week.repeats_weekly" = "每週重複";
 "week.delete_task" = "刪除待辦";
+"week.delete_meal" = "刪除餐單";
 "meal.breakfast" = "早餐";
 "meal.lunch" = "午餐";
 "meal.dinner" = "晚餐";

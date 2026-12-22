@@ -71,12 +71,19 @@ struct ProgressViewScreen: View {
             Text("\(L10n.t("week.cooked", language: sessionStore.language)): \(cookedMeals)/\(meals.count)")
                 .font(AppTheme.bodyFont)
             ForEach(notes) { note in
-                Text(note.displayText(language: sessionStore.language))
-                    .font(AppTheme.captionFont)
-                    .padding(10)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(AppTheme.warningBackground)
-                    .clipShape(RoundedRectangle(cornerRadius: 10))
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(note.displayText(language: sessionStore.language))
+                        .font(AppTheme.captionFont)
+                    if note.translationFailed {
+                        Text(L10n.t("week.untranslated", language: sessionStore.language))
+                            .font(AppTheme.captionFont)
+                            .foregroundStyle(AppTheme.warning)
+                    }
+                }
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .background(AppTheme.warningBackground)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
             }
         }
         .padding(14)

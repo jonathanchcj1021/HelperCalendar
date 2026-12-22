@@ -139,7 +139,7 @@ final class WeekViewModel: ObservableObject {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
             return
         }
-        await mutate([
+        _ = await mutate([
             "action": "toggle_task",
             "task_id": task.id,
             "date": task.date,
@@ -152,32 +152,34 @@ final class WeekViewModel: ObservableObject {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
             return
         }
-        await mutate([
+        _ = await mutate([
             "action": "toggle_meal",
             "meal_id": meal.id,
             "cooked": !meal.cooked,
         ])
     }
 
-    func addNote(_ text: String) async {
+    @discardableResult
+    func addNote(_ text: String) async -> Bool {
         guard canWrite else {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
-            return
+            return false
         }
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmed.isEmpty else { return }
-        await mutate([
+        guard !trimmed.isEmpty else { return false }
+        return await mutate([
             "action": "add_note",
             "note_date": selectedDate,
             "original_text": trimmed,
         ])
     }
 
-    func saveTask(id: String?, text: String, repeatsWeekly: Bool, repeatDays: [Bool]) async {
-        guard canEditPlan else { return }
+    @discardableResult
+    func saveTask(id: String?, text: String, repeatsWeekly: Bool, repeatDays: [Bool]) async -> Bool {
+        guard canEditPlan else { return false }
         guard canWrite else {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
-            return
+            return false
         }
         var payload: [String: Any] = [
             "action": "upsert_task",
@@ -187,26 +189,28 @@ final class WeekViewModel: ObservableObject {
             "task_date": selectedDate,
         ]
         if let id { payload["id"] = id }
-        await mutate(payload)
+        return await mutate(payload)
     }
 
-    func deleteTask(_ task: WeekTask) async {
-        guard canEditPlan else { return }
+    @discardableResult
+    func deleteTask(_ task: WeekTask) async -> Bool {
+        guard canEditPlan else { return false }
         guard canWrite else {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
-            return
+            return false
         }
-        await mutate([
+        return await mutate([
             "action": "delete_task",
             "task_id": task.id,
         ])
     }
 
-    func saveMeal(existing: WeekMeal? = nil, slot: MealSlot, dish: String, notes: String, mealTime: String?) async {
-        guard canEditPlan else { return }
+    @discardableResult
+    func saveMeal(existing: WeekMeal? = nil, slot: MealSlot, dish: String, notes: String, mealTime: String?) async -> Bool {
+        guard canEditPlan else { return false }
         guard canWrite else {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
-            return
+            return false
         }
         let resolvedSlot = Self.mealSlotForSave(existing: existing, requested: slot)
         let mealDate = existing?.date ?? selectedDate
@@ -221,19 +225,35 @@ final class WeekViewModel: ObservableObject {
         if let mealTime, !mealTime.isEmpty {
             payload["meal_time"] = mealTime
         }
-        await mutate(payload)
+        return await mutate(payload)
     }
 
-    private func mutate(_ payload: [String: Any]) async {
+    @discardableResult
+    func deleteMeal(_ meal: WeekMeal) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        return await mutate([
+            "action": "delete_meal",
+            "meal_id": meal.id,
+        ])
+    }
+
+    private func mutate(_ payload: [String: Any]) async -> Bool {
         do {
             try await api.mutatePlan(payload)
             await loadWeek(silent: true)
+            return true
         } catch APIClientError.offline {
             isOffline = true
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
         } catch {
             isOffline = api.isOffline || !networkMonitor.isOnline
             errorMessage = localizedSaveError(error)
+            return false
         }
     }
 

@@ -2,6 +2,7 @@ import { errorBody, jsonResponse, logJson, withHandler, writeFailedResponse } fr
 import {
   asRows,
   hasAffectedRows,
+  helperMayMutate,
   householdRowPath,
   householdTaskPath,
   householdWeekPlanPath,
@@ -22,8 +23,6 @@ import {
   isRequiredText,
   taskOccursOn,
 } from "../_shared/week.ts";
-
-const helperActions = new Set(["toggle_task", "toggle_meal", "add_note"]);
 
 type MutatePayload = {
   action?: string;
@@ -111,7 +110,7 @@ Deno.serve((req) =>
     } catch {
       return invalidRequest(correlationId, "Request body must be JSON");
     }
-    if (session.role === "helper" && !helperActions.has(payload.action ?? "")) {
+    if (session.role === "helper" && !helperMayMutate(payload.action)) {
       return jsonResponse(errorBody("FORBIDDEN", "Helper cannot edit the plan", correlationId), 403, correlationId);
     }
     if (payload.action === "upsert_task") {
@@ -340,6 +339,29 @@ Deno.serve((req) =>
       if (!deletedRows || !hasAffectedRows(deletedRows)) {
         logJson(correlationId, "error", "delete_task_failed", { status: deletedRes.status });
         return writeFailedResponse(correlationId, "Unable to delete task");
+      }
+      logJson(correlationId, "info", "plan_mutated", { household_id: session.household_id, action: payload.action });
+      return jsonResponse({ ok: true }, 200, correlationId);
+    }
+    if (payload.action === "delete_meal") {
+      if (!isUuid(payload.meal_id)) return invalidId(correlationId);
+      const owned = await confirmHouseholdRow("meals", payload.meal_id, session.household_id);
+      if (owned === "error") {
+        logJson(correlationId, "error", "delete_meal_lookup_failed", { household_id: session.household_id });
+        return writeFailedResponse(correlationId, "Unable to delete meal");
+      }
+      if (owned === "missing") return notFound(correlationId);
+      const deletedRes = await rest(`meals?id=eq.${payload.meal_id}&household_id=eq.${session.household_id}`, {
+        method: "DELETE",
+      });
+      if (!deletedRes.ok) {
+        logJson(correlationId, "error", "delete_meal_failed", { status: deletedRes.status });
+        return writeFailedResponse(correlationId, "Unable to delete meal");
+      }
+      const deletedRows = await readRows<unknown>(deletedRes);
+      if (!deletedRows || !hasAffectedRows(deletedRows)) {
+        logJson(correlationId, "error", "delete_meal_failed", { status: deletedRes.status });
+        return writeFailedResponse(correlationId, "Unable to delete meal");
       }
       logJson(correlationId, "info", "plan_mutated", { household_id: session.household_id, action: payload.action });
       return jsonResponse({ ok: true }, 200, correlationId);

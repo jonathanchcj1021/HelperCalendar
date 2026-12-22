@@ -4,6 +4,11 @@ import { dateInWeek, sundayOf } from "./week.ts";
 export const WEEK_PLAN_CONFLICT = "household_id,week_start";
 export const TASK_COMPLETION_CONFLICT = "task_id,completion_date";
 export const MEAL_CONFLICT = "week_plan_id,meal_date,meal_slot";
+export const HELPER_MUTATE_ACTIONS = new Set(["toggle_task", "toggle_meal", "add_note"]);
+
+export function helperMayMutate(action: string | undefined): boolean {
+  return HELPER_MUTATE_ACTIONS.has(action ?? "");
+}
 
 export function asRows<T>(data: unknown): T[] {
   return Array.isArray(data) ? data as T[] : [];

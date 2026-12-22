@@ -271,8 +271,9 @@ struct WeekView: View {
                 .disabled(!viewModel.canWrite)
             Button(L10n.t("week.add_note", language: sessionStore.language)) {
                 Task {
-                    await viewModel.addNote(noteText)
-                    noteText = ""
+                    if await viewModel.addNote(noteText) {
+                        noteText = ""
+                    }
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
@@ -314,15 +315,20 @@ private struct TaskEditorSheet: View {
                         Toggle(weekdayName(index), isOn: $repeatDays[index])
                     }
                 }
+                if let error = viewModel.errorMessage {
+                    Text(error)
+                        .font(AppTheme.captionFont)
+                        .foregroundStyle(.red)
+                }
                 if task != nil {
                     Button(L10n.t("week.delete_task", language: sessionStore.language), role: .destructive) {
                         Task {
-                            if let task {
-                                await viewModel.deleteTask(task)
+                            if let task, await viewModel.deleteTask(task) {
+                                dismiss()
                             }
-                            dismiss()
                         }
                     }
+                    .disabled(!viewModel.canWrite)
                 }
             }
             .navigationTitle(task == nil ? L10n.t("week.add_task", language: sessionStore.language) : L10n.t("week.edit", language: sessionStore.language))
@@ -333,8 +339,9 @@ private struct TaskEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("common.save", language: sessionStore.language)) {
                         Task {
-                            await viewModel.saveTask(id: task?.id, text: text, repeatsWeekly: repeatsWeekly, repeatDays: repeatDays)
-                            dismiss()
+                            if await viewModel.saveTask(id: task?.id, text: text, repeatsWeekly: repeatsWeekly, repeatDays: repeatDays) {
+                                dismiss()
+                            }
                         }
                     }
                     .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite)
@@ -386,6 +393,21 @@ private struct MealEditorSheet: View {
                 TextField(L10n.t("week.dish_placeholder", language: sessionStore.language), text: $dish)
                 TextField(L10n.t("week.meal_notes_placeholder", language: sessionStore.language), text: $notes)
                 TextField(L10n.t("week.meal_time_placeholder", language: sessionStore.language), text: $mealTime)
+                if let error = viewModel.errorMessage {
+                    Text(error)
+                        .font(AppTheme.captionFont)
+                        .foregroundStyle(.red)
+                }
+                if meal != nil {
+                    Button(L10n.t("week.delete_meal", language: sessionStore.language), role: .destructive) {
+                        Task {
+                            if let meal, await viewModel.deleteMeal(meal) {
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(!viewModel.canWrite)
+                }
             }
             .navigationTitle(meal == nil ? L10n.t("week.add_meal", language: sessionStore.language) : L10n.t("week.edit", language: sessionStore.language))
             .toolbar {
@@ -395,8 +417,9 @@ private struct MealEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("common.save", language: sessionStore.language)) {
                         Task {
-                            await viewModel.saveMeal(existing: meal, slot: slot, dish: dish, notes: notes, mealTime: mealTime)
-                            dismiss()
+                            if await viewModel.saveMeal(existing: meal, slot: slot, dish: dish, notes: notes, mealTime: mealTime) {
+                                dismiss()
+                            }
                         }
                     }
                     .disabled(dish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite)

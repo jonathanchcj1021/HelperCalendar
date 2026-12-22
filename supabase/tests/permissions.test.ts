@@ -1,9 +1,10 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
 import { jsonResponse, withHandler, writeFailedResponse } from "../functions/_shared/errors.ts";
+import { helperMayMutate } from "../functions/_shared/plan.ts";
 import { isUuid } from "../functions/_shared/session.ts";
 
 function helperCan(action: string): boolean {
-  return ["toggle_task", "toggle_meal", "add_note"].includes(action);
+  return helperMayMutate(action);
 }
 
 Deno.test("helper cannot edit plan content", () => {
@@ -18,7 +19,13 @@ Deno.test("helper may only toggle tasks, toggle meals, and add notes", () => {
   assertEquals(helperCan("upsert_task"), false);
   assertEquals(helperCan("delete_task"), false);
   assertEquals(helperCan("upsert_meal"), false);
+  assertEquals(helperCan("delete_meal"), false);
   assertEquals(helperCan("unknown"), false);
+});
+
+Deno.test("helper cannot delete a meal", () => {
+  assertEquals(helperMayMutate("delete_meal"), false);
+  assertEquals(helperMayMutate("toggle_meal"), true);
 });
 
 Deno.test("ids must be UUIDs before PostgREST filters", () => {

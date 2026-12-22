@@ -37,6 +37,7 @@
 "week.meal_time_placeholder" = "Meal time";
 "week.repeats_weekly" = "Repeat weekly";
 "week.delete_task" = "Delete task";
+"week.delete_meal" = "Delete meal";
 "meal.breakfast" = "Breakfast";
 "meal.lunch" = "Lunch";
 "meal.dinner" = "Dinner";
