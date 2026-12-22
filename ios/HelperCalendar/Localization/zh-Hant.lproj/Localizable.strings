@@ -71,3 +71,4 @@
 "error.offline_write" = "冇網絡，唔可以更改。";
 "error.load_week" = "未能載入本週計劃。";
 "error.save_failed" = "未能儲存，請再試。";
+"error.unauthenticated" = "請重新登入。";

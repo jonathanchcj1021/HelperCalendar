@@ -382,6 +382,7 @@ private struct MealEditorSheet: View {
                     Text(L10n.t("meal.lunch", language: sessionStore.language)).tag(MealSlot.lunch)
                     Text(L10n.t("meal.dinner", language: sessionStore.language)).tag(MealSlot.dinner)
                 }
+                .disabled(meal != nil)
                 TextField(L10n.t("week.dish_placeholder", language: sessionStore.language), text: $dish)
                 TextField(L10n.t("week.meal_notes_placeholder", language: sessionStore.language), text: $notes)
                 TextField(L10n.t("week.meal_time_placeholder", language: sessionStore.language), text: $mealTime)
@@ -394,7 +395,7 @@ private struct MealEditorSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("common.save", language: sessionStore.language)) {
                         Task {
-                            await viewModel.saveMeal(slot: slot, dish: dish, notes: notes, mealTime: mealTime)
+                            await viewModel.saveMeal(existing: meal, slot: slot, dish: dish, notes: notes, mealTime: mealTime)
                             dismiss()
                         }
                     }

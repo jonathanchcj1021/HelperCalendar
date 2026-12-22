@@ -14,13 +14,19 @@ final class WeekViewModel: ObservableObject {
     @Published var role: UserRole = .employer
     @Published var isLoading = false
 
-    private let api: APIClient
+    private let api: WeekAPIClient
     private let sessionStore: SessionStore
+    private let cache: WeekCaching
+    private let networkMonitor: ConnectivityMonitoring
     private var pollTask: Task<Void, Never>?
     private var networkObserverId: UUID?
 
     nonisolated static func canEditPlan(role: UserRole) -> Bool {
         role == .employer
+    }
+
+    nonisolated static func mealSlotForSave(existing: WeekMeal?, requested: MealSlot) -> MealSlot {
+        existing?.slot ?? requested
     }
 
     var canEditPlan: Bool {
@@ -49,18 +55,27 @@ final class WeekViewModel: ObservableObject {
         WeekCalendar.datesInWeek(starting: weekStart)
     }
 
-    init(api: APIClient? = nil, sessionStore: SessionStore? = nil) {
-        let resolvedAPI = api ?? .shared
+    init(
+        api: WeekAPIClient? = nil,
+        sessionStore: SessionStore? = nil,
+        cache: WeekCaching? = nil,
+        networkMonitor: ConnectivityMonitoring? = nil
+    ) {
+        let resolvedAPI = api ?? APIClient.shared
         let resolvedStore = sessionStore ?? .shared
+        let resolvedCache = cache ?? WeekCache.shared
+        let resolvedMonitor = networkMonitor ?? NetworkMonitor.shared
         self.api = resolvedAPI
         self.sessionStore = resolvedStore
+        self.cache = resolvedCache
+        self.networkMonitor = resolvedMonitor
         self.role = resolvedStore.session?.role ?? .employer
         self.weekStart = WeekCalendar.mondayStart()
         self.selectedDate = WeekCalendar.todayString()
         if !WeekCalendar.datesInWeek(starting: weekStart).contains(selectedDate) {
             selectedDate = weekStart
         }
-        networkObserverId = NetworkMonitor.shared.addObserver { [weak self] online in
+        networkObserverId = resolvedMonitor.addObserver { [weak self] online in
             Task { @MainActor in
                 self?.isOffline = !online
             }
@@ -84,7 +99,7 @@ final class WeekViewModel: ObservableObject {
         pollTask = nil
         api.unsubscribeFromPlanChanges()
         if let networkObserverId {
-            NetworkMonitor.shared.removeObserver(networkObserverId)
+            networkMonitor.removeObserver(networkObserverId)
             self.networkObserverId = nil
         }
     }
@@ -92,18 +107,25 @@ final class WeekViewModel: ObservableObject {
     func loadWeek(silent: Bool = false) async {
         if !silent { isLoading = true }
         defer { if !silent { isLoading = false } }
-        isOffline = api.isOffline
+        isOffline = api.isOffline || !networkMonitor.isOnline
         do {
             let week = try await api.getWeek(weekStart: weekStart.isEmpty ? nil : weekStart)
             apply(week)
             errorMessage = isOffline ? L10n.t("error.offline_cached", language: sessionStore.language) : nil
         } catch {
-            if let cached = WeekCache.shared.loadWeek() {
-                apply(cached)
-                isOffline = true
-                errorMessage = L10n.t("error.offline_cached", language: sessionStore.language)
+            isOffline = api.isOffline || !networkMonitor.isOnline
+            if isOffline {
+                if let cached = cache.loadWeek() {
+                    apply(cached)
+                    errorMessage = L10n.t("error.offline_cached", language: sessionStore.language)
+                } else {
+                    errorMessage = L10n.t("error.offline", language: sessionStore.language)
+                }
             } else {
-                errorMessage = L10n.t("error.load_week", language: sessionStore.language)
+                if let cached = cache.loadWeek() {
+                    apply(cached)
+                }
+                errorMessage = localizedLoadError(error)
             }
         }
     }
@@ -180,17 +202,19 @@ final class WeekViewModel: ObservableObject {
         ])
     }
 
-    func saveMeal(slot: MealSlot, dish: String, notes: String, mealTime: String?) async {
+    func saveMeal(existing: WeekMeal? = nil, slot: MealSlot, dish: String, notes: String, mealTime: String?) async {
         guard canEditPlan else { return }
         guard canWrite else {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
             return
         }
+        let resolvedSlot = Self.mealSlotForSave(existing: existing, requested: slot)
+        let mealDate = existing?.date ?? selectedDate
         var payload: [String: Any] = [
             "action": "upsert_meal",
             "week_plan_id": weekPlanId,
-            "meal_date": selectedDate,
-            "meal_slot": slot.rawValue,
+            "meal_date": mealDate,
+            "meal_slot": resolvedSlot.rawValue,
             "dish_original": dish,
             "notes_original": notes,
         ]
@@ -208,8 +232,23 @@ final class WeekViewModel: ObservableObject {
             isOffline = true
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
         } catch {
-            errorMessage = (error as? LocalizedError)?.errorDescription ?? L10n.t("error.save_failed", language: sessionStore.language)
+            isOffline = api.isOffline || !networkMonitor.isOnline
+            errorMessage = localizedSaveError(error)
         }
+    }
+
+    private func localizedLoadError(_ error: Error) -> String {
+        if case APIClientError.unauthenticated = error {
+            return L10n.t("error.unauthenticated", language: sessionStore.language)
+        }
+        return L10n.t("error.load_week", language: sessionStore.language)
+    }
+
+    private func localizedSaveError(_ error: Error) -> String {
+        if case APIClientError.unauthenticated = error {
+            return L10n.t("error.unauthenticated", language: sessionStore.language)
+        }
+        return L10n.t("error.save_failed", language: sessionStore.language)
     }
 
     private func apply(_ week: WeekResponse) {

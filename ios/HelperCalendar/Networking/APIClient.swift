@@ -1,7 +1,23 @@
 import Foundation
 import Network
 
-final class NetworkMonitor {
+protocol ConnectivityMonitoring: AnyObject {
+    var isOnline: Bool { get }
+    @discardableResult
+    func addObserver(_ handler: @escaping (Bool) -> Void) -> UUID
+    func removeObserver(_ id: UUID)
+}
+
+@MainActor
+protocol WeekAPIClient: AnyObject {
+    var isOffline: Bool { get }
+    func getWeek(weekStart: String?) async throws -> WeekResponse
+    func mutatePlan(_ payload: [String: Any]) async throws
+    func subscribeToPlanChanges(onChange: @escaping () -> Void)
+    func unsubscribeFromPlanChanges()
+}
+
+final class NetworkMonitor: ConnectivityMonitoring {
     static let shared = NetworkMonitor()
 
     private let monitor = NWPathMonitor()
@@ -33,7 +49,7 @@ final class NetworkMonitor {
 }
 
 @MainActor
-final class APIClient {
+final class APIClient: WeekAPIClient {
     static let shared = APIClient()
 
     private let session: URLSession

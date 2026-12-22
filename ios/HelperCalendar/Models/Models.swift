@@ -232,8 +232,8 @@ enum APIClientError: LocalizedError {
             return "offline"
         case .unauthenticated:
             return "unauthenticated"
-        case .server(_, let message):
-            return message
+        case .server:
+            return "server"
         case .decoding:
             return "decoding"
         case .invalidURL:

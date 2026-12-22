@@ -71,3 +71,4 @@
 "error.offline_write" = "You are offline. Changes are blocked.";
 "error.load_week" = "Unable to load this week.";
 "error.save_failed" = "Unable to save. Try again.";
+"error.unauthenticated" = "Please sign in again.";

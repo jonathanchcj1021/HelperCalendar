@@ -1,6 +1,10 @@
 import Foundation
 
-final class WeekCache {
+protocol WeekCaching: AnyObject {
+    func loadWeek() -> WeekResponse?
+}
+
+final class WeekCache: WeekCaching {
     static let shared = WeekCache()
 
     private let fileURL: URL
