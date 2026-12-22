@@ -54,13 +54,27 @@ verify_jwt = false
 
 [functions.translate-text]
 verify_jwt = false
+
+[functions.logout]
+verify_jwt = false
 ```
+
+### Secrets
+
+Set these Edge Function secrets (local `.env` for `supabase functions serve`, and the hosted project dashboard before deploy):
+
+- **`AUTH_PEPPER`** — pepper used when hashing household PINs, helper invite codes, and session tokens. If it is missing, the functions fall back to `dev-pepper` **only for local development**. Set a unique `AUTH_PEPPER` before any hosted deploy.
+- **`TRANSLATE_API_URL`** — HTTP endpoint used by translation (`POST` JSON `{ text, targets: ["zh-Hant", "en"] }`). If it is unset, stored text is kept untranslated and marked `translation_failed`.
 
 Database writes still go through Edge Functions using the service role; RLS blocks direct anon access to tables.
 
 ### Join requires `household_id`
 
-`join-household` expects JSON with `mode` (`employer` or `helper`), `secret` (PIN or 6-digit helper code), and **`household_id`** (UUID). The apps show a Household ID field on join; create a household first and copy `household_id` from the create response (or Settings) for other members.
+`join-household` expects JSON with `mode` (`employer` or `helper`), `secret` (PIN or 6-digit helper code), and **`household_id`** (UUID). Join currently also needs `household_id` so the PIN is not scanned across every household. The apps show a Household ID field on join; create a household first and copy `household_id` from the create response (or Settings) for other members.
+
+Failed PIN or invite checks are recorded in `join_attempts`. Eight or more failures for the same household in 15 minutes return HTTP 429 with error code `TOO_MANY_ATTEMPTS`.
+
+`POST /logout` deletes the current session row for the bearer token. The iOS and Android Settings screens call it before clearing the local session; if the call fails, the apps still clear local session and cached household data.
 
 ### Realtime vs polling
 

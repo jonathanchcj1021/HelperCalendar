@@ -18,9 +18,10 @@ struct SettingsView: View {
                             inviteSection
                         }
                         Button(L10n.t("settings.logout", language: sessionStore.language)) {
-                            sessionStore.clear()
+                            Task { await logout() }
                         }
                         .buttonStyle(PrimaryButtonStyle())
+                        .disabled(isBusy)
                         if let errorMessage {
                             Text(errorMessage)
                                 .font(AppTheme.captionFont)
@@ -97,6 +98,17 @@ struct SettingsView: View {
                     .foregroundStyle(AppTheme.muted)
             }
         }
+    }
+
+    private func logout() async {
+        isBusy = true
+        defer { isBusy = false }
+        do {
+            try await APIClient.shared.logout()
+        } catch {
+            // Revoke is best-effort; local session must still be cleared.
+        }
+        sessionStore.clear()
     }
 
     private func rotateInvite() async {

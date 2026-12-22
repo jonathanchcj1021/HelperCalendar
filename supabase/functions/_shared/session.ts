@@ -21,6 +21,10 @@ export async function hashToken(token: string): Promise<string> {
   return hashSecret(token, Deno.env.get("AUTH_PEPPER") ?? "dev-pepper");
 }
 
+export function sessionDeleteByTokenHashPath(tokenHash: string): string {
+  return `sessions?token_hash=eq.${tokenHash}`;
+}
+
 export function isPin(value: string): boolean {
   return /^[0-9]{4,6}$/.test(value);
 }

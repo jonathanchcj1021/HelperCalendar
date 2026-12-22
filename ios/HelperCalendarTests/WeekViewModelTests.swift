@@ -112,6 +112,43 @@ final class WeekViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testOnlineWriteRetriesOnceThenSucceeds() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek()
+        api.mutateFailuresRemaining = 1
+        api.mutateError = APIClientError.server(code: "WRITE_FAILED", message: "Unable to save meal")
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        let addedNote = await viewModel.addNote("Need fish")
+        XCTAssertTrue(addedNote)
+        XCTAssertEqual(api.mutateCallCount, 2)
+        XCTAssertNil(viewModel.errorMessage)
+    }
+
+    @MainActor
+    func testOfflineWriteDoesNotRetry() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        api.mutateError = APIClientError.offline
+
+        let addedNote = await viewModel.addNote("Need fish")
+        XCTAssertFalse(addedNote)
+        XCTAssertEqual(api.mutateCallCount, 1)
+        XCTAssertEqual(viewModel.errorMessage, L10n.t("error.offline_write", language: SessionStore.shared.language))
+    }
+
+    @MainActor
     func testFailedWritesReturnFalseAndShowLocalizedError() async {
         let api = FakeWeekAPI()
         api.week = sampleWeek()
@@ -277,6 +314,8 @@ private final class FakeWeekAPI: WeekAPIClient {
     var getWeekError: Error?
     var mutateError: Error?
     var lastPayload: [String: Any]?
+    var mutateCallCount = 0
+    var mutateFailuresRemaining: Int?
 
     func getWeek(weekStart: String?) async throws -> WeekResponse {
         if let getWeekError { throw getWeekError }
@@ -285,7 +324,15 @@ private final class FakeWeekAPI: WeekAPIClient {
     }
 
     func mutatePlan(_ payload: [String: Any]) async throws {
+        mutateCallCount += 1
         lastPayload = payload
+        if let remaining = mutateFailuresRemaining {
+            if remaining > 0 {
+                mutateFailuresRemaining = remaining - 1
+                throw mutateError ?? APIClientError.server(code: "WRITE_FAILED", message: "Unable to save")
+            }
+            return
+        }
         if let mutateError { throw mutateError }
     }
 

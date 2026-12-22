@@ -112,6 +112,11 @@ final class APIClient: WeekAPIClient {
         return try await post(path: "rotate-helper-code", body: [:], authorized: true)
     }
 
+    func logout() async throws {
+        try refuseIfOffline()
+        let _: EmptyJSON = try await post(path: "logout", body: [:], authorized: true)
+    }
+
     func getWeek(weekStart: String?) async throws -> WeekResponse {
         var body: [String: String] = [:]
         if let weekStart, !weekStart.isEmpty {

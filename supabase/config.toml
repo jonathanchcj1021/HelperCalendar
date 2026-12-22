@@ -23,3 +23,6 @@ verify_jwt = false
 
 [functions.translate-text]
 verify_jwt = false
+
+[functions.logout]
+verify_jwt = false

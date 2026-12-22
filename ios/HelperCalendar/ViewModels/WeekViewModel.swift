@@ -239,18 +239,37 @@ final class WeekViewModel: ObservableObject {
 
     private func mutate(_ payload: [String: Any]) async -> Bool {
         do {
-            try await api.mutatePlan(payload)
-            await loadWeek(silent: true)
+            try await writePlan(payload)
             return true
         } catch APIClientError.offline {
             isOffline = true
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
             return false
         } catch {
-            isOffline = api.isOffline || !networkMonitor.isOnline
-            errorMessage = localizedSaveError(error)
-            return false
+            if api.isOffline || !networkMonitor.isOnline {
+                isOffline = true
+                errorMessage = localizedSaveError(error)
+                return false
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            do {
+                try await writePlan(payload)
+                return true
+            } catch APIClientError.offline {
+                isOffline = true
+                errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+                return false
+            } catch {
+                isOffline = api.isOffline || !networkMonitor.isOnline
+                errorMessage = localizedSaveError(error)
+                return false
+            }
         }
+    }
+
+    private func writePlan(_ payload: [String: Any]) async throws {
+        try await api.mutatePlan(payload)
+        await loadWeek(silent: true)
     }
 
     private func localizedLoadError(_ error: Error) -> String {

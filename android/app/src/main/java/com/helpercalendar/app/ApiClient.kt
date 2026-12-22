@@ -135,6 +135,13 @@ class ApiClient(
         return post("rotate-helper-code", buildJsonObject { }, authorized = true)
     }
 
+    suspend fun logout() {
+        refuseIfOffline()
+        withContext(Dispatchers.IO) {
+            postRaw("logout", buildJsonObject { }, authorized = true)
+        }
+    }
+
     override suspend fun getWeek(weekStart: String?): WeekResponse = withContext(Dispatchers.IO) {
         val body = buildJsonObject {
             if (!weekStart.isNullOrBlank()) put("week_start", weekStart)

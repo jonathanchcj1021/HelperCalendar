@@ -112,8 +112,18 @@ fun SettingsScreen(
                 }
             }
 
-            PrimaryButton(t("settings_logout")) {
-                AppServices.sessionStore.clear()
+            PrimaryButton(t("settings_logout"), enabled = !busy) {
+                scope.launch {
+                    busy = true
+                    try {
+                        withContext(Dispatchers.IO) { AppServices.api.logout() }
+                    } catch (_: Exception) {
+                        // Revoke is best-effort; local session must still be cleared.
+                    } finally {
+                        busy = false
+                        AppServices.sessionStore.clear()
+                    }
+                }
             }
             errorMessage?.let {
                 Text(it, style = AppTheme.caption.copy(color = Color.Red))

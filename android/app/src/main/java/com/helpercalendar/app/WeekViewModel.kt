@@ -267,18 +267,37 @@ class WeekViewModel @JvmOverloads constructor(
 
     private suspend fun mutate(payload: JsonObject): Boolean {
         return try {
-            withContext(Dispatchers.IO) { api.mutatePlan(payload) }
-            loadWeek(silent = true)
+            writePlan(payload)
             true
         } catch (_: ApiClientError.Offline) {
             _offline.value = true
             _errorMessage.value = sessionStore.t("error_offline_write")
             false
         } catch (error: Exception) {
-            _offline.value = api.isOffline || !networkMonitor.isOnline
-            _errorMessage.value = localizedSaveError(error)
-            false
+            if (api.isOffline || !networkMonitor.isOnline) {
+                _offline.value = true
+                _errorMessage.value = localizedSaveError(error)
+                return false
+            }
+            delay(400)
+            try {
+                writePlan(payload)
+                true
+            } catch (_: ApiClientError.Offline) {
+                _offline.value = true
+                _errorMessage.value = sessionStore.t("error_offline_write")
+                false
+            } catch (retryError: Exception) {
+                _offline.value = api.isOffline || !networkMonitor.isOnline
+                _errorMessage.value = localizedSaveError(retryError)
+                false
+            }
         }
+    }
+
+    private suspend fun writePlan(payload: JsonObject) {
+        withContext(Dispatchers.IO) { api.mutatePlan(payload) }
+        loadWeek(silent = true)
     }
 
     private fun localizedLoadError(error: Exception): String {
