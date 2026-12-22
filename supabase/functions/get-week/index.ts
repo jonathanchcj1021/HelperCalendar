@@ -1,8 +1,14 @@
 import { errorBody, jsonResponse, logJson, withHandler, writeFailedResponse } from "../_shared/errors.ts";
+import {
+  asRows,
+  completionsWeekPath,
+  notesWeekPath,
+  readRows,
+  upsertPath,
+  WEEK_PLAN_CONFLICT,
+} from "../_shared/plan.ts";
 import { hashToken, isUuid } from "../_shared/session.ts";
-import { expandRepeatingTask, mondayOf } from "../_shared/week.ts";
-
-const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+import { datesForTask, isMondayWeekStart, mondayOf } from "../_shared/week.ts";
 
 type TaskRow = {
   id: string;
@@ -26,12 +32,6 @@ async function rest(path: string, init: RequestInit = {}) {
   });
 }
 
-function asRows<T>(data: unknown): T[] {
-  if (Array.isArray(data)) return data as T[];
-  if (data && typeof data === "object") return [data as T];
-  return [];
-}
-
 Deno.serve((req) =>
   withHandler(req, async (req, correlationId) => {
     const token = req.headers.get("Authorization")?.replace("Bearer ", "") ?? "";
@@ -44,11 +44,18 @@ Deno.serve((req) =>
       return jsonResponse(errorBody("UNAUTHENTICATED", "Join the household first", correlationId), 401, correlationId);
     }
     const body = req.method === "POST" ? await req.json() : {};
-    const weekStart = body.week_start ?? mondayOf(new Date());
-    if (typeof weekStart !== "string" || !DATE_RE.test(weekStart)) {
-      return jsonResponse(errorBody("INVALID_WEEK_START", "week_start must be YYYY-MM-DD", correlationId), 400, correlationId);
+    let weekStart = mondayOf(new Date());
+    if (body.week_start != null) {
+      if (!isMondayWeekStart(body.week_start)) {
+        return jsonResponse(
+          errorBody("INVALID_WEEK_START", "week_start must be a Monday in YYYY-MM-DD", correlationId),
+          400,
+          correlationId,
+        );
+      }
+      weekStart = body.week_start;
     }
-    const upsertRes = await rest("week_plans", {
+    const upsertRes = await rest(upsertPath("week_plans", WEEK_PLAN_CONFLICT), {
       method: "POST",
       headers: { Prefer: "resolution=merge-duplicates" },
       body: JSON.stringify({ household_id: session.household_id, week_start: weekStart }),
@@ -57,25 +64,54 @@ Deno.serve((req) =>
       logJson(correlationId, "error", "week_plan_upsert_failed", { status: upsertRes.status });
       return writeFailedResponse(correlationId, "Unable to load week");
     }
-    const plans = asRows<{ id: string }>(
-      await (await rest(`week_plans?household_id=eq.${session.household_id}&week_start=eq.${weekStart}&select=*`)).json(),
+    const plansRes = await rest(
+      `week_plans?household_id=eq.${session.household_id}&week_start=eq.${weekStart}&select=*`,
     );
+    const plans = await readRows<{ id: string; household_id: string }>(plansRes);
+    if (!plans) {
+      logJson(correlationId, "error", "week_plan_read_failed", { status: plansRes.status });
+      return writeFailedResponse(correlationId, "Unable to load week");
+    }
     const plan = plans[0];
-    if (!plan || !isUuid(plan.id)) {
+    if (!plan || !isUuid(plan.id) || plan.household_id !== session.household_id) {
       logJson(correlationId, "error", "week_plan_missing", { household_id: session.household_id, week_start: weekStart });
       return writeFailedResponse(correlationId, "Unable to load week");
     }
-    const tasks = asRows<TaskRow>(await (await rest(`tasks?household_id=eq.${session.household_id}&select=*`)).json());
-    const completions = asRows<CompletionRow>(await (await rest(`task_completions?select=*`)).json());
-    const meals = asRows<unknown>(await (await rest(`meals?week_plan_id=eq.${plan.id}&select=*`)).json());
-    const notes = asRows<unknown>(
-      await (await rest(`notes?household_id=eq.${session.household_id}&note_date=gte.${weekStart}&select=*`)).json(),
+    const tasksRes = await rest(`tasks?household_id=eq.${session.household_id}&select=*`);
+    const tasks = await readRows<TaskRow>(tasksRes);
+    if (!tasks) {
+      logJson(correlationId, "error", "tasks_read_failed", { status: tasksRes.status });
+      return writeFailedResponse(correlationId, "Unable to load week");
+    }
+    const householdTaskIds = tasks.map((task) => task.id).filter((id) => isUuid(id));
+    const completionsPath = completionsWeekPath(householdTaskIds, weekStart);
+    let completions: CompletionRow[] = [];
+    if (completionsPath) {
+      const completionsRes = await rest(completionsPath);
+      const completionRows = await readRows<CompletionRow>(completionsRes);
+      if (!completionRows) {
+        logJson(correlationId, "error", "completions_read_failed", { status: completionsRes.status });
+        return writeFailedResponse(correlationId, "Unable to load week");
+      }
+      completions = completionRows;
+    }
+    const mealsRes = await rest(
+      `meals?week_plan_id=eq.${plan.id}&household_id=eq.${session.household_id}&select=*`,
     );
+    const meals = await readRows<unknown>(mealsRes);
+    if (!meals) {
+      logJson(correlationId, "error", "meals_read_failed", { status: mealsRes.status });
+      return writeFailedResponse(correlationId, "Unable to load week");
+    }
+    const notesRes = await rest(notesWeekPath(session.household_id, weekStart));
+    const notes = await readRows<unknown>(notesRes);
+    if (!notes) {
+      logJson(correlationId, "error", "notes_read_failed", { status: notesRes.status });
+      return writeFailedResponse(correlationId, "Unable to load week");
+    }
     const expanded: Array<TaskRow & { date: string; completed: boolean }> = [];
     for (const task of tasks) {
-      const dates = task.repeats_weekly ? expandRepeatingTask(task.repeat_days, weekStart) : [task.task_date];
-      for (const date of dates) {
-        if (!date) continue;
+      for (const date of datesForTask(task, weekStart)) {
         const done = completions.some((row) => row.task_id === task.id && row.completion_date === date && row.completed);
         expanded.push({ ...task, date, completed: done });
       }
