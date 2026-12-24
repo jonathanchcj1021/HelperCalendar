@@ -43,8 +43,8 @@ targets:
           - UIInterfaceOrientationPortrait
         NSAppTransportSecurity:
           NSAllowsArbitraryLoads: true
-        SUPABASE_URL: https://placeholder.supabase.co
-        SUPABASE_ANON_KEY: placeholder-anon-key
+        SUPABASE_URL: https://wftymboymcenmrbqppyi.supabase.co
+        SUPABASE_ANON_KEY: sb_publishable_8UW84JrUWNu5mqiWg8mrMQ_6nSuFpVn
   HelperCalendarTests:
     type: bundle.unit-test
     platform: iOS
