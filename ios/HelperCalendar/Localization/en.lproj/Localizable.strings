@@ -67,6 +67,7 @@
 "common.copy" = "Copy";
 "common.copied" = "Copied";
 "week.saving" = "Saving…";
+"week.drag" = "Drag to reorder";
 "error.invalid_pin" = "Unable to join household.";
 "error.invalid_invite" = "Use the helper invite code.";
 "error.join_failed" = "Unable to join household.";

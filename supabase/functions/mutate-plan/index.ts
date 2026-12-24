@@ -8,8 +8,12 @@ import {
   householdWeekPlanPath,
   isMealUpdate,
   isTaskUpdate,
+  isUuidList,
   mealPatchPath,
+  nextSortOrder,
   readRows,
+  sameIdSet,
+  sortOrderPatchPath,
   TASK_COMPLETION_CONFLICT,
   upsertPath,
 } from "../_shared/plan.ts";
@@ -44,6 +48,8 @@ type MutatePayload = {
   meal_id?: string;
   cooked?: boolean;
   note_date?: string;
+  task_ids?: unknown;
+  meal_ids?: unknown;
 };
 
 type TaskOccurrence = {
@@ -151,9 +157,18 @@ Deno.serve((req) =>
           body: JSON.stringify(taskFields),
         });
       } else {
+        const existingRes = await rest(`tasks?household_id=eq.${session.household_id}&select=sort_order`);
+        const existingRows = await readRows<{ sort_order?: number | null }>(existingRes);
+        if (!existingRows) {
+          logJson(correlationId, "error", "upsert_task_sort_lookup_failed", { household_id: session.household_id });
+          return writeFailedResponse(correlationId, "Unable to save task");
+        }
         savedRes = await rest("tasks", {
           method: "POST",
-          body: JSON.stringify(taskFields),
+          body: JSON.stringify({
+            ...taskFields,
+            sort_order: nextSortOrder(existingRows.map((row) => row.sort_order)),
+          }),
         });
       }
       if (!savedRes.ok) {
@@ -245,9 +260,20 @@ Deno.serve((req) =>
           body: JSON.stringify(mealFields),
         });
       } else {
+        const existingRes = await rest(
+          `meals?household_id=eq.${session.household_id}&week_plan_id=eq.${payload.week_plan_id}&meal_date=eq.${payload.meal_date}&select=sort_order`,
+        );
+        const existingRows = await readRows<{ sort_order?: number | null }>(existingRes);
+        if (!existingRows) {
+          logJson(correlationId, "error", "upsert_meal_sort_lookup_failed", { household_id: session.household_id });
+          return writeFailedResponse(correlationId, "Unable to save meal");
+        }
         savedRes = await rest("meals", {
           method: "POST",
-          body: JSON.stringify(mealFields),
+          body: JSON.stringify({
+            ...mealFields,
+            sort_order: nextSortOrder(existingRows.map((row) => row.sort_order)),
+          }),
         });
       }
       if (!savedRes.ok) {
@@ -355,6 +381,63 @@ Deno.serve((req) =>
       if (!deletedRows || !hasAffectedRows(deletedRows)) {
         logJson(correlationId, "error", "delete_task_failed", { status: deletedRes.status });
         return writeFailedResponse(correlationId, "Unable to delete task");
+      }
+      logJson(correlationId, "info", "plan_mutated", { household_id: session.household_id, action: payload.action });
+      return jsonResponse({ ok: true }, 200, correlationId);
+    }
+    if (payload.action === "reorder_tasks") {
+      if (!isIsoDate(payload.date)) return invalidRequest(correlationId, "date must be YYYY-MM-DD");
+      if (!isUuidList(payload.task_ids)) return invalidRequest(correlationId, "task_ids must be a unique UUID list");
+      const tasksRes = await rest(
+        `tasks?household_id=eq.${session.household_id}&select=id,repeats_weekly,repeat_days,task_date`,
+      );
+      const taskRows = await readRows<TaskOccurrence>(tasksRes);
+      if (!taskRows) {
+        logJson(correlationId, "error", "reorder_tasks_lookup_failed", { household_id: session.household_id });
+        return writeFailedResponse(correlationId, "Unable to reorder tasks");
+      }
+      const dayIds = taskRows.filter((task) => taskOccursOn(task, payload.date as string)).map((task) => task.id);
+      if (!sameIdSet(dayIds, payload.task_ids)) {
+        return invalidRequest(correlationId, "task_ids must match the tasks for that date");
+      }
+      for (const [index, taskId] of payload.task_ids.entries()) {
+        const savedRes = await rest(sortOrderPatchPath("tasks", taskId, session.household_id), {
+          method: "PATCH",
+          body: JSON.stringify({ sort_order: index }),
+        });
+        const savedRows = await readRows<unknown>(savedRes);
+        if (!savedRes.ok || !savedRows || !hasAffectedRows(savedRows)) {
+          logJson(correlationId, "error", "reorder_tasks_failed", { status: savedRes.status, task_id: taskId });
+          return writeFailedResponse(correlationId, "Unable to reorder tasks");
+        }
+      }
+      logJson(correlationId, "info", "plan_mutated", { household_id: session.household_id, action: payload.action });
+      return jsonResponse({ ok: true }, 200, correlationId);
+    }
+    if (payload.action === "reorder_meals") {
+      if (!isIsoDate(payload.date)) return invalidRequest(correlationId, "date must be YYYY-MM-DD");
+      if (!isUuidList(payload.meal_ids)) return invalidRequest(correlationId, "meal_ids must be a unique UUID list");
+      const mealsRes = await rest(
+        `meals?household_id=eq.${session.household_id}&meal_date=eq.${payload.date}&select=id`,
+      );
+      const mealRows = await readRows<{ id: string }>(mealsRes);
+      if (!mealRows) {
+        logJson(correlationId, "error", "reorder_meals_lookup_failed", { household_id: session.household_id });
+        return writeFailedResponse(correlationId, "Unable to reorder meals");
+      }
+      if (!sameIdSet(mealRows.map((meal) => meal.id), payload.meal_ids)) {
+        return invalidRequest(correlationId, "meal_ids must match the meals for that date");
+      }
+      for (const [index, mealId] of payload.meal_ids.entries()) {
+        const savedRes = await rest(sortOrderPatchPath("meals", mealId, session.household_id), {
+          method: "PATCH",
+          body: JSON.stringify({ sort_order: index }),
+        });
+        const savedRows = await readRows<unknown>(savedRes);
+        if (!savedRes.ok || !savedRows || !hasAffectedRows(savedRows)) {
+          logJson(correlationId, "error", "reorder_meals_failed", { status: savedRes.status, meal_id: mealId });
+          return writeFailedResponse(correlationId, "Unable to reorder meals");
+        }
       }
       logJson(correlationId, "info", "plan_mutated", { household_id: session.household_id, action: payload.action });
       return jsonResponse({ ok: true }, 200, correlationId);

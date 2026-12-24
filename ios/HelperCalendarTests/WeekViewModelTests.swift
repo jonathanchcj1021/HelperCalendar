@@ -196,6 +196,117 @@ final class WeekViewModelTests: XCTestCase {
     }
 
     @MainActor
+    func testToggleTaskUpdatesCompletedBeforeBackendReturns() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithTask()
+        api.mutateDelayNanoseconds = 250_000_000
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithTask()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+        XCTAssertEqual(viewModel.selectedTasks.first?.completed, false)
+
+        let toggle = Task { await viewModel.toggleTask(viewModel.selectedTasks[0]) }
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        XCTAssertEqual(viewModel.selectedTasks.first?.completed, true)
+        await toggle.value
+        XCTAssertEqual(viewModel.selectedTasks.first?.completed, true)
+    }
+
+    @MainActor
+    func testSilentReloadDoesNotRevertInFlightToggle() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithTask()
+        api.mutateDelayNanoseconds = 250_000_000
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithTask()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+
+        let toggle = Task { await viewModel.toggleTask(viewModel.selectedTasks[0]) }
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        await viewModel.loadWeek(silent: true)
+        XCTAssertEqual(viewModel.selectedTasks.first?.completed, true)
+        await toggle.value
+        XCTAssertEqual(viewModel.selectedTasks.first?.completed, true)
+    }
+
+    @MainActor
+    func testSelectedMealsFollowSortOrder() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithOrderedMeals()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithOrderedMeals()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+        XCTAssertEqual(viewModel.selectedMeals.map(\.id), ["meal-dinner", "meal-breakfast"])
+    }
+
+    @MainActor
+    func testEmployerReorderTasksSendsOrderedIds() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithTwoTasks()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithTwoTasks()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+
+        let moved = await viewModel.reorderTasks(moving: "task-2", onto: "task-1")
+        XCTAssertTrue(moved)
+        XCTAssertEqual(api.lastPayload?["action"] as? String, "reorder_tasks")
+        XCTAssertEqual(api.lastPayload?["date"] as? String, "2026-12-21")
+        XCTAssertEqual(api.lastPayload?["task_ids"] as? [String], ["task-2", "task-1"])
+        XCTAssertEqual(viewModel.selectedTasks.map(\.id), ["task-2", "task-1"])
+    }
+
+    @MainActor
+    func testHelperCannotReorderTasks() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithTwoTasks(role: .helper)
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithTwoTasks(role: .helper)),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+
+        let moved = await viewModel.reorderTasks(moving: "task-2", onto: "task-1")
+        XCTAssertFalse(moved)
+        XCTAssertNil(api.lastPayload)
+    }
+
+    @MainActor
+    func testFailedToggleTaskRestoresPreviousCompletedState() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithTask()
+        api.mutateError = APIClientError.server(code: "WRITE_FAILED", message: "Unable to toggle task")
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithTask()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+
+        await viewModel.toggleTask(viewModel.selectedTasks[0])
+        XCTAssertEqual(viewModel.selectedTasks.first?.completed, false)
+        XCTAssertEqual(viewModel.errorMessage, L10n.t("error.save_failed", language: SessionStore.shared.language))
+    }
+
+    @MainActor
     func testSuccessfulNoteWriteReturnsTrue() async {
         let api = FakeWeekAPI()
         api.week = sampleWeek()
@@ -301,6 +412,97 @@ final class WeekViewModelTests: XCTestCase {
     }
 }
 
+private func sampleWeekWithTask(role: UserRole = .employer) -> WeekResponse {
+    WeekResponse(
+        weekPlanId: "plan-1",
+        weekStart: "2026-12-21",
+        role: role,
+        tasks: [
+            WeekTask(
+                id: "task-1",
+                date: "2026-12-21",
+                originalText: "Sweep",
+                textZhHant: nil,
+                textEn: nil,
+                translationFailed: false,
+                completed: false
+            ),
+        ],
+        meals: [],
+        notes: []
+    )
+}
+
+private func sampleWeekWithTwoTasks(role: UserRole = .employer) -> WeekResponse {
+    WeekResponse(
+        weekPlanId: "plan-1",
+        weekStart: "2026-12-21",
+        role: role,
+        tasks: [
+            WeekTask(
+                id: "task-1",
+                date: "2026-12-21",
+                originalText: "Sweep",
+                textZhHant: nil,
+                textEn: nil,
+                translationFailed: false,
+                completed: false,
+                sortOrder: 0
+            ),
+            WeekTask(
+                id: "task-2",
+                date: "2026-12-21",
+                originalText: "Mop",
+                textZhHant: nil,
+                textEn: nil,
+                translationFailed: false,
+                completed: false,
+                sortOrder: 1
+            ),
+        ],
+        meals: [],
+        notes: []
+    )
+}
+
+private func sampleWeekWithOrderedMeals() -> WeekResponse {
+    WeekResponse(
+        weekPlanId: "plan-1",
+        weekStart: "2026-12-21",
+        role: .employer,
+        tasks: [],
+        meals: [
+            WeekMeal(
+                id: "meal-breakfast",
+                date: "2026-12-21",
+                slot: .breakfast,
+                dishOriginal: "Congee",
+                dishZhHant: nil,
+                dishEn: nil,
+                notesOriginal: "",
+                mealTime: nil,
+                cooked: false,
+                translationFailed: false,
+                sortOrder: 1
+            ),
+            WeekMeal(
+                id: "meal-dinner",
+                date: "2026-12-21",
+                slot: .dinner,
+                dishOriginal: "Fish",
+                dishZhHant: nil,
+                dishEn: nil,
+                notesOriginal: "",
+                mealTime: nil,
+                cooked: false,
+                translationFailed: false,
+                sortOrder: 0
+            ),
+        ],
+        notes: []
+    )
+}
+
 private func sampleWeek(role: UserRole = .employer) -> WeekResponse {
     WeekResponse(
         weekPlanId: "plan-1",
@@ -334,6 +536,7 @@ private final class FakeWeekAPI: WeekAPIClient {
     var lastPayload: [String: Any]?
     var mutateCallCount = 0
     var mutateFailuresRemaining: Int?
+    var mutateDelayNanoseconds: UInt64 = 0
 
     func getWeek(weekStart: String?) async throws -> WeekResponse {
         if let getWeekError { throw getWeekError }
@@ -344,6 +547,9 @@ private final class FakeWeekAPI: WeekAPIClient {
     func mutatePlan(_ payload: [String: Any]) async throws {
         mutateCallCount += 1
         lastPayload = payload
+        if mutateDelayNanoseconds > 0 {
+            try await Task.sleep(nanoseconds: mutateDelayNanoseconds)
+        }
         if let remaining = mutateFailuresRemaining {
             if remaining > 0 {
                 mutateFailuresRemaining = remaining - 1
@@ -352,6 +558,45 @@ private final class FakeWeekAPI: WeekAPIClient {
             return
         }
         if let mutateError { throw mutateError }
+        applyMutation(payload)
+    }
+
+    private func applyMutation(_ payload: [String: Any]) {
+        guard var current = week else { return }
+        if payload["action"] as? String == "toggle_task",
+           let taskId = payload["task_id"] as? String,
+           let date = payload["date"] as? String,
+           let completed = payload["completed"] as? Bool {
+            current = WeekResponse(
+                weekPlanId: current.weekPlanId,
+                weekStart: current.weekStart,
+                role: current.role,
+                householdCode: current.householdCode,
+                tasks: current.tasks.map { task in
+                    guard task.id == taskId, task.date == date else { return task }
+                    return task.withCompleted(completed)
+                },
+                meals: current.meals,
+                notes: current.notes
+            )
+            week = current
+        }
+        if payload["action"] as? String == "reorder_tasks",
+           let ids = payload["task_ids"] as? [String] {
+            let lookup = Dictionary(uniqueKeysWithValues: current.tasks.map { ($0.id, $0) })
+            current = WeekResponse(
+                weekPlanId: current.weekPlanId,
+                weekStart: current.weekStart,
+                role: current.role,
+                householdCode: current.householdCode,
+                tasks: ids.enumerated().compactMap { index, id in
+                    lookup[id]?.withSortOrder(index)
+                } + current.tasks.filter { !ids.contains($0.id) },
+                meals: current.meals,
+                notes: current.notes
+            )
+            week = current
+        }
     }
 
     func subscribeToPlanChanges(onChange: @escaping () -> Void) {}

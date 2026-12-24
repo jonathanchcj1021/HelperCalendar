@@ -7,6 +7,7 @@ import {
   mealsWeekPath,
   notesWeekPath,
   readRows,
+  sortBySortOrder,
   upsertPath,
   WEEK_PLAN_CONFLICT,
 } from "../_shared/plan.ts";
@@ -18,6 +19,7 @@ type TaskRow = {
   repeats_weekly: boolean;
   repeat_days: boolean[];
   task_date: string | null;
+  sort_order?: number | null;
 };
 
 type CompletionRow = {
@@ -116,7 +118,9 @@ Deno.serve((req) =>
       logJson(correlationId, "error", "meals_read_failed", { status: mealsRes.status });
       return writeFailedResponse(correlationId, "Unable to load week");
     }
-    const meals = mealsInWeek(mealRows, weekStart);
+    const meals = sortBySortOrder(
+      mealsInWeek(mealRows, weekStart) as Array<{ id: string; meal_date?: string; sort_order?: number | null }>,
+    );
     const notesRes = await rest(notesWeekPath(session.household_id, weekStart));
     const notes = await readRows<unknown>(notesRes);
     if (!notes) {
@@ -137,6 +141,13 @@ Deno.serve((req) =>
         expanded.push({ ...task, date, completed: done });
       }
     }
+    expanded.sort((lhs, rhs) => {
+      if (lhs.date !== rhs.date) return lhs.date.localeCompare(rhs.date);
+      const left = typeof lhs.sort_order === "number" ? lhs.sort_order : 0;
+      const right = typeof rhs.sort_order === "number" ? rhs.sort_order : 0;
+      if (left !== right) return left - right;
+      return lhs.id.localeCompare(rhs.id);
+    });
     return jsonResponse(getWeekBody(weekStart, plan.id, session.role, expanded, meals, notes, householdCode), 200, correlationId);
   })
 );

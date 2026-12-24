@@ -22,6 +22,7 @@ final class WeekViewModel: ObservableObject {
     private let networkMonitor: ConnectivityMonitoring
     private var pollTask: Task<Void, Never>?
     private var networkObserverId: UUID?
+    private var pendingTaskCompletions: [String: Bool] = [:]
 
     nonisolated static func canEditPlan(role: UserRole) -> Bool {
         role == .employer
@@ -40,12 +41,17 @@ final class WeekViewModel: ObservableObject {
     }
 
     var selectedTasks: [WeekTask] {
-        tasks.filter { $0.date == selectedDate }
+        tasks.filter { $0.date == selectedDate }.sorted { lhs, rhs in
+            if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+            return lhs.id < rhs.id
+        }
     }
 
     var selectedMeals: [WeekMeal] {
         meals.filter { $0.date == selectedDate }.sorted { lhs, rhs in
-            slotOrder(lhs.slot) < slotOrder(rhs.slot)
+            if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+            if slotOrder(lhs.slot) != slotOrder(rhs.slot) { return slotOrder(lhs.slot) < slotOrder(rhs.slot) }
+            return lhs.id < rhs.id
         }
     }
 
@@ -137,12 +143,65 @@ final class WeekViewModel: ObservableObject {
             errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
             return
         }
-        _ = await mutate([
+        guard let current = tasks.first(where: { $0.id == task.id && $0.date == task.date }) else { return }
+        let nextCompleted = !current.completed
+        let key = Self.taskCompletionKey(id: current.id, date: current.date)
+        pendingTaskCompletions[key] = nextCompleted
+        replaceTask(current.withCompleted(nextCompleted))
+        let saved = await mutate([
             "action": "toggle_task",
-            "task_id": task.id,
-            "date": task.date,
-            "completed": !task.completed,
+            "task_id": current.id,
+            "date": current.date,
+            "completed": nextCompleted,
+        ], blocksUI: false)
+        if saved {
+            pendingTaskCompletions[key] = nil
+        } else {
+            pendingTaskCompletions[key] = nil
+            replaceTask(current)
+        }
+    }
+
+    @discardableResult
+    func reorderTasks(moving sourceId: String, onto targetId: String) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        let currentIds = selectedTasks.map(\.id)
+        guard let nextIds = Self.movedIds(currentIds, moving: sourceId, onto: targetId) else { return false }
+        applyTaskOrder(nextIds)
+        let saved = await mutate([
+            "action": "reorder_tasks",
+            "date": selectedDate,
+            "task_ids": nextIds,
         ])
+        if !saved {
+            await loadWeek(silent: true)
+        }
+        return saved
+    }
+
+    @discardableResult
+    func reorderMeals(moving sourceId: String, onto targetId: String) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        let currentIds = selectedMeals.map(\.id)
+        guard let nextIds = Self.movedIds(currentIds, moving: sourceId, onto: targetId) else { return false }
+        applyMealOrder(nextIds)
+        let saved = await mutate([
+            "action": "reorder_meals",
+            "date": selectedDate,
+            "meal_ids": nextIds,
+        ])
+        if !saved {
+            await loadWeek(silent: true)
+        }
+        return saved
     }
 
     func toggleMeal(_ meal: WeekMeal) async {
@@ -242,9 +301,9 @@ final class WeekViewModel: ObservableObject {
         ])
     }
 
-    private func mutate(_ payload: [String: Any]) async -> Bool {
-        isSaving = true
-        defer { isSaving = false }
+    private func mutate(_ payload: [String: Any], blocksUI: Bool = true) async -> Bool {
+        if blocksUI { isSaving = true }
+        defer { if blocksUI { isSaving = false } }
         do {
             try await writePlan(payload)
             return true
@@ -297,7 +356,13 @@ final class WeekViewModel: ObservableObject {
         weekPlanId = week.weekPlanId
         weekStart = week.weekStart
         role = week.role
-        tasks = week.tasks
+        tasks = week.tasks.map { task in
+            let key = Self.taskCompletionKey(id: task.id, date: task.date)
+            if let pending = pendingTaskCompletions[key] {
+                return task.withCompleted(pending)
+            }
+            return task
+        }
         meals = week.meals
         notes = week.notes
         if let code = week.householdCode, !code.isEmpty {
@@ -339,5 +404,47 @@ final class WeekViewModel: ObservableObject {
         case .lunch: return 1
         case .dinner: return 2
         }
+    }
+
+    private func replaceTask(_ task: WeekTask) {
+        tasks = tasks.map { existing in
+            existing.id == task.id && existing.date == task.date ? task : existing
+        }
+    }
+
+    private func applyTaskOrder(_ ids: [String]) {
+        let lookup = Dictionary(uniqueKeysWithValues: tasks.map { ("\($0.id)|\($0.date)", $0) })
+        var next = tasks.filter { $0.date != selectedDate }
+        for (index, id) in ids.enumerated() {
+            if let task = lookup["\(id)|\(selectedDate)"] {
+                next.append(task.withSortOrder(index))
+            }
+        }
+        tasks = next
+    }
+
+    private func applyMealOrder(_ ids: [String]) {
+        let lookup = Dictionary(uniqueKeysWithValues: meals.map { ($0.id, $0) })
+        var next = meals.filter { $0.date != selectedDate }
+        for (index, id) in ids.enumerated() {
+            if let meal = lookup[id] {
+                next.append(meal.withSortOrder(index))
+            }
+        }
+        meals = next
+    }
+
+    nonisolated static func taskCompletionKey(id: String, date: String) -> String {
+        "\(id)|\(date)"
+    }
+
+    nonisolated static func movedIds(_ ids: [String], moving sourceId: String, onto targetId: String) -> [String]? {
+        guard sourceId != targetId,
+              let from = ids.firstIndex(of: sourceId),
+              let to = ids.firstIndex(of: targetId) else { return nil }
+        var next = ids
+        let item = next.remove(at: from)
+        next.insert(item, at: to)
+        return next
     }
 }

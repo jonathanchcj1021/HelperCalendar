@@ -97,6 +97,46 @@ export function isMealUpdate(id: unknown): id is string {
   return isUuid(id);
 }
 
+export function isUuidList(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length === 0) return false;
+  const seen = new Set<string>();
+  for (const item of value) {
+    if (!isUuid(item) || seen.has(item)) return false;
+    seen.add(item);
+  }
+  return true;
+}
+
+export function nextSortOrder(values: Array<number | undefined | null>): number {
+  let max = -1;
+  for (const value of values) {
+    if (typeof value === "number" && Number.isFinite(value) && value > max) {
+      max = value;
+    }
+  }
+  return max + 1;
+}
+
+export function sameIdSet(left: string[], right: string[]): boolean {
+  if (left.length !== right.length) return false;
+  const expected = new Set(left);
+  if (expected.size !== left.length) return false;
+  return right.every((id) => expected.has(id));
+}
+
+export function sortBySortOrder<T extends { id: string; sort_order?: number | null }>(rows: T[]): T[] {
+  return [...rows].sort((lhs, rhs) => {
+    const left = typeof lhs.sort_order === "number" ? lhs.sort_order : 0;
+    const right = typeof rhs.sort_order === "number" ? rhs.sort_order : 0;
+    if (left !== right) return left - right;
+    return lhs.id.localeCompare(rhs.id);
+  });
+}
+
+export function sortOrderPatchPath(table: "tasks" | "meals", id: string, householdId: string): string {
+  return `${table}?id=eq.${id}&household_id=eq.${householdId}`;
+}
+
 export function mealPatchPath(id: string, householdId: string): string {
   return `meals?id=eq.${id}&household_id=eq.${householdId}`;
 }

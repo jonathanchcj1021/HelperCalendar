@@ -1,0 +1,54 @@
+package com.helpercalendar.app
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WeekOrderingTest {
+    @Test
+    fun mealsFollowSortOrderInsteadOfSlot() {
+        val meals = listOf(
+            sampleMeal(id = "breakfast", slot = "breakfast", sortOrder = 1),
+            sampleMeal(id = "dinner", slot = "dinner", sortOrder = 0),
+        )
+        assertEquals(listOf("dinner", "breakfast"), meals.sortedForDay().map { it.id })
+    }
+
+    @Test
+    fun movingTaskReordersIds() {
+        assertEquals(listOf("b", "a"), movedIds(listOf("a", "b"), moving = "b", onto = "a"))
+    }
+
+    @Test
+    fun optimisticToggleFlipsCompletedImmediately() {
+        val tasks = listOf(sampleTask(completed = false))
+        val updated = tasks.withCompleted(id = "task-1", date = "2026-12-21", completed = true)
+        assertTrue(updated.first().completed)
+        val reverted = updated.withCompleted(id = "task-1", date = "2026-12-21", completed = false)
+        assertFalse(reverted.first().completed)
+    }
+
+    @Test
+    fun pendingCompletionSurvivesReload() {
+        val loaded = listOf(sampleTask(completed = false))
+        val pending = mapOf(taskCompletionKey("task-1", "2026-12-21") to true)
+        assertTrue(loaded.overlayPending(pending).first().completed)
+    }
+
+    private fun sampleTask(completed: Boolean) = WeekTask(
+        id = "task-1",
+        date = "2026-12-21",
+        originalText = "Sweep",
+        completed = completed,
+        sortOrder = 0,
+    )
+
+    private fun sampleMeal(id: String, slot: String, sortOrder: Int) = WeekMeal(
+        id = id,
+        date = "2026-12-21",
+        slotWire = slot,
+        dishOriginal = id,
+        sortOrder = sortOrder,
+    )
+}

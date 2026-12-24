@@ -54,6 +54,7 @@ data class WeekTask(
     @SerialName("repeats_weekly") val repeatsWeekly: Boolean? = null,
     @SerialName("repeat_days") val repeatDays: List<Boolean>? = null,
     @SerialName("task_date") val taskDate: String? = null,
+    @SerialName("sort_order") val sortOrder: Int = 0,
 )
 
 @Serializable
@@ -70,6 +71,7 @@ data class WeekMeal(
     @SerialName("meal_time") val mealTime: String? = null,
     val cooked: Boolean = false,
     @SerialName("translation_failed") val translationFailed: Boolean = false,
+    @SerialName("sort_order") val sortOrder: Int = 0,
 ) {
     val slot: MealSlot get() = MealSlot.fromWire(slotWire)
 }

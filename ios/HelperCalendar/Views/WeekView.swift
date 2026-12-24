@@ -136,6 +136,13 @@ struct WeekView: View {
             ForEach(viewModel.selectedMeals) { meal in
                 mealCard(meal)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .modifier(ReorderDropModifier(
+                        enabled: viewModel.canEditPlan && viewModel.canWrite,
+                        itemId: meal.id,
+                        onDrop: { sourceId in
+                            Task { await viewModel.reorderMeals(moving: sourceId, onto: meal.id) }
+                        }
+                    ))
             }
             if viewModel.canEditPlan {
                 Button(L10n.t("week.add_meal", language: sessionStore.language)) {
@@ -151,6 +158,9 @@ struct WeekView: View {
     private func mealCard(_ meal: WeekMeal) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
+                if viewModel.canEditPlan {
+                    dragHandle
+                }
                 Text(slotLabel(meal.slot) + (meal.mealTime.map { " · \($0)" } ?? "") + (meal.cooked ? " · \(L10n.t("week.cooked", language: sessionStore.language))" : ""))
                     .font(AppTheme.captionFont)
                     .foregroundStyle(AppTheme.accent)
@@ -216,6 +226,13 @@ struct WeekView: View {
             ForEach(viewModel.selectedTasks) { task in
                 taskRow(task)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .modifier(ReorderDropModifier(
+                        enabled: viewModel.canEditPlan && viewModel.canWrite,
+                        itemId: task.id,
+                        onDrop: { sourceId in
+                            Task { await viewModel.reorderTasks(moving: sourceId, onto: task.id) }
+                        }
+                    ))
             }
             if viewModel.canEditPlan {
                 Button(L10n.t("week.add_task", language: sessionStore.language)) {
@@ -240,7 +257,7 @@ struct WeekView: View {
                     .scaleEffect(task.completed ? 1.08 : 1)
                     .animation(.spring(response: 0.28, dampingFraction: 0.55), value: task.completed)
             }
-            .disabled(!viewModel.canWrite || viewModel.isSaving)
+            .disabled(!viewModel.canWrite)
 
             VStack(alignment: .leading, spacing: 4) {
                 Text(task.displayText(language: sessionStore.language))
@@ -260,6 +277,7 @@ struct WeekView: View {
                 }
                 .font(AppTheme.captionFont)
                 .disabled(!viewModel.canWrite)
+                dragHandle
             }
         }
         .padding(14)
@@ -319,6 +337,33 @@ struct WeekView: View {
 
     private func slotLabel(_ slot: MealSlot) -> String {
         L10n.t("meal.\(slot.rawValue)", language: sessionStore.language)
+    }
+
+    private var dragHandle: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(AppTheme.muted)
+            .accessibilityLabel(L10n.t("week.drag", language: sessionStore.language))
+    }
+}
+
+private struct ReorderDropModifier: ViewModifier {
+    let enabled: Bool
+    let itemId: String
+    let onDrop: (String) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .draggable(itemId)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let sourceId = items.first, sourceId != itemId else { return false }
+                    onDrop(sourceId)
+                    return true
+                }
+        } else {
+            content
+        }
     }
 }
 

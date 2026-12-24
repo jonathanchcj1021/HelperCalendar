@@ -69,6 +69,7 @@
     <string name="common_copy">Copy</string>
     <string name="common_copied">Copied</string>
     <string name="week_saving">Saving…</string>
+    <string name="week_drag">Drag to reorder</string>
     <string name="error_invalid_pin">Unable to join household.</string>
     <string name="error_invalid_invite">Use the helper invite code.</string>
     <string name="error_join_failed">Unable to join household.</string>

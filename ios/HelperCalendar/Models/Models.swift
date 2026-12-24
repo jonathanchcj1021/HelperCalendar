@@ -28,6 +28,7 @@ struct WeekTask: Codable, Identifiable, Equatable {
     let repeatsWeekly: Bool?
     let repeatDays: [Bool]?
     let taskDate: String?
+    let sortOrder: Int
 
     enum CodingKeys: String, CodingKey {
         case id, date, completed
@@ -38,6 +39,7 @@ struct WeekTask: Codable, Identifiable, Equatable {
         case repeatsWeekly = "repeats_weekly"
         case repeatDays = "repeat_days"
         case taskDate = "task_date"
+        case sortOrder = "sort_order"
     }
 
     init(
@@ -50,7 +52,8 @@ struct WeekTask: Codable, Identifiable, Equatable {
         completed: Bool,
         repeatsWeekly: Bool? = nil,
         repeatDays: [Bool]? = nil,
-        taskDate: String? = nil
+        taskDate: String? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.date = date
@@ -62,6 +65,54 @@ struct WeekTask: Codable, Identifiable, Equatable {
         self.repeatsWeekly = repeatsWeekly
         self.repeatDays = repeatDays
         self.taskDate = taskDate
+        self.sortOrder = sortOrder
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        date = try container.decode(String.self, forKey: .date)
+        originalText = try container.decode(String.self, forKey: .originalText)
+        textZhHant = try container.decodeIfPresent(String.self, forKey: .textZhHant)
+        textEn = try container.decodeIfPresent(String.self, forKey: .textEn)
+        translationFailed = try container.decodeIfPresent(Bool.self, forKey: .translationFailed) ?? false
+        completed = try container.decodeIfPresent(Bool.self, forKey: .completed) ?? false
+        repeatsWeekly = try container.decodeIfPresent(Bool.self, forKey: .repeatsWeekly)
+        repeatDays = try container.decodeIfPresent([Bool].self, forKey: .repeatDays)
+        taskDate = try container.decodeIfPresent(String.self, forKey: .taskDate)
+        sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+    }
+
+    func withCompleted(_ completed: Bool) -> WeekTask {
+        WeekTask(
+            id: id,
+            date: date,
+            originalText: originalText,
+            textZhHant: textZhHant,
+            textEn: textEn,
+            translationFailed: translationFailed,
+            completed: completed,
+            repeatsWeekly: repeatsWeekly,
+            repeatDays: repeatDays,
+            taskDate: taskDate,
+            sortOrder: sortOrder
+        )
+    }
+
+    func withSortOrder(_ sortOrder: Int) -> WeekTask {
+        WeekTask(
+            id: id,
+            date: date,
+            originalText: originalText,
+            textZhHant: textZhHant,
+            textEn: textEn,
+            translationFailed: translationFailed,
+            completed: completed,
+            repeatsWeekly: repeatsWeekly,
+            repeatDays: repeatDays,
+            taskDate: taskDate,
+            sortOrder: sortOrder
+        )
     }
 }
 
@@ -78,6 +129,7 @@ struct WeekMeal: Codable, Identifiable, Equatable {
     let mealTime: String?
     let cooked: Bool
     let translationFailed: Bool
+    let sortOrder: Int
 
     enum CodingKeys: String, CodingKey {
         case id, cooked
@@ -91,6 +143,7 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         case notesEn = "notes_en"
         case mealTime = "meal_time"
         case translationFailed = "translation_failed"
+        case sortOrder = "sort_order"
     }
 
     init(
@@ -105,7 +158,8 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         notesEn: String? = nil,
         mealTime: String?,
         cooked: Bool,
-        translationFailed: Bool
+        translationFailed: Bool,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.date = date
@@ -119,6 +173,7 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         self.mealTime = mealTime
         self.cooked = cooked
         self.translationFailed = translationFailed
+        self.sortOrder = sortOrder
     }
 
     init(from decoder: Decoder) throws {
@@ -135,6 +190,25 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         mealTime = try container.decodeIfPresent(String.self, forKey: .mealTime)
         cooked = try container.decodeIfPresent(Bool.self, forKey: .cooked) ?? false
         translationFailed = try container.decodeIfPresent(Bool.self, forKey: .translationFailed) ?? false
+        sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+    }
+
+    func withSortOrder(_ sortOrder: Int) -> WeekMeal {
+        WeekMeal(
+            id: id,
+            date: date,
+            slot: slot,
+            dishOriginal: dishOriginal,
+            dishZhHant: dishZhHant,
+            dishEn: dishEn,
+            notesOriginal: notesOriginal,
+            notesZhHant: notesZhHant,
+            notesEn: notesEn,
+            mealTime: mealTime,
+            cooked: cooked,
+            translationFailed: translationFailed,
+            sortOrder: sortOrder
+        )
     }
 }
 

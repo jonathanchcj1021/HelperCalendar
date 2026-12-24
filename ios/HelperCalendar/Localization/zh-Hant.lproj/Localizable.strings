@@ -67,6 +67,7 @@
 "common.copy" = "複製";
 "common.copied" = "已複製";
 "week.saving" = "儲存中…";
+"week.drag" = "拖拉改次序";
 "error.invalid_pin" = "未能加入家庭。";
 "error.invalid_invite" = "請用姐姐加入碼。";
 "error.join_failed" = "未能加入家庭。";
