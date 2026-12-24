@@ -102,7 +102,12 @@ Confirm the response header `X-Correlation-ID` and JSON fields `code`, `message`
 
 ## Mobile configuration (Supabase URL and anon key)
 
-Point both apps at your project (local or hosted).
+The iOS and Android apps default to the hosted HelperCalendar project:
+
+- URL: `https://wftymboymcenmrbqppyi.supabase.co`
+- Publishable key: set in `ios/HelperCalendar/Info.plist` and `android/app/build.gradle.kts`
+
+Point both apps at your project (local or hosted) if you need a different backend. Environment variables still override the defaults.
 
 ### iOS
 

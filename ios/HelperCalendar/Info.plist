@@ -26,9 +26,9 @@
 		<true/>
 	</dict>
 	<key>SUPABASE_ANON_KEY</key>
-	<string>placeholder-anon-key</string>
+	<string>sb_publishable_8UW84JrUWNu5mqiWg8mrMQ_6nSuFpVn</string>
 	<key>SUPABASE_URL</key>
-	<string>https://placeholder.supabase.co</string>
+	<string>https://wftymboymcenmrbqppyi.supabase.co</string>
 	<key>UILaunchScreen</key>
 	<dict/>
 	<key>UISupportedInterfaceOrientations</key>
