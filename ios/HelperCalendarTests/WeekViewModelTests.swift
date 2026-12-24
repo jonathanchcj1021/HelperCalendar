@@ -76,6 +76,24 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertEqual(api.lastPayload?["meal_slot"] as? String, "breakfast")
         XCTAssertEqual(api.lastPayload?["meal_date"] as? String, meal.date)
         XCTAssertEqual(api.lastPayload?["dish_original"] as? String, "Noodles")
+        XCTAssertEqual(api.lastPayload?["id"] as? String, meal.id)
+    }
+
+    @MainActor
+    func testAddingMealInsertsWithoutMealId() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        await viewModel.saveMeal(slot: .dinner, dish: "Fish", notes: "", mealTime: nil)
+
+        XCTAssertEqual(api.lastPayload?["meal_slot"] as? String, "dinner")
+        XCTAssertNil(api.lastPayload?["id"])
     }
 
     @MainActor

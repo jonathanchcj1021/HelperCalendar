@@ -39,6 +39,7 @@ data class SessionState(
     val sessionToken: String,
     val role: UserRole,
     val householdId: String,
+    val householdCode: String? = null,
 )
 
 @Serializable
@@ -90,6 +91,7 @@ data class WeekResponse(
     @SerialName("week_plan_id") val weekPlanId: String,
     @SerialName("week_start") val weekStart: String,
     val role: String,
+    @SerialName("household_code") val householdCode: String? = null,
     val tasks: List<WeekTask> = emptyList(),
     val meals: List<WeekMeal> = emptyList(),
     val notes: List<WeekNote> = emptyList(),
@@ -103,6 +105,7 @@ data class CreateHouseholdResponse(
     @SerialName("session_token") val sessionToken: String,
     val role: String,
     @SerialName("household_id") val householdId: String,
+    @SerialName("household_code") val householdCode: String? = null,
     @SerialName("helper_code") val helperCode: String,
 )
 
@@ -111,6 +114,7 @@ data class JoinHouseholdResponse(
     @SerialName("session_token") val sessionToken: String,
     val role: String,
     @SerialName("household_id") val householdId: String,
+    @SerialName("household_code") val householdCode: String? = null,
 )
 
 @Serializable
@@ -151,6 +155,13 @@ object WeekCalendar {
     fun weekdayIndexMonday0(isoDate: String): Int {
         val date = runCatching { LocalDate.parse(isoDate, formatter) }.getOrNull() ?: return 0
         return date.dayOfWeek.value - 1
+    }
+
+    fun progressLabel(isoDate: String, language: AppLanguage): String {
+        val date = runCatching { LocalDate.parse(isoDate, formatter) }.getOrNull() ?: return isoDate
+        val locale = if (language == AppLanguage.ZH_HANT) Locale.forLanguageTag("zh-Hant") else Locale.ENGLISH
+        val pattern = if (language == AppLanguage.ZH_HANT) "EEEE M月d日" else "EEEE d MMM"
+        return date.format(DateTimeFormatter.ofPattern(pattern, locale))
     }
 }
 

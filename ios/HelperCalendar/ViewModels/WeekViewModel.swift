@@ -13,6 +13,8 @@ final class WeekViewModel: ObservableObject {
     @Published var weekPlanId: String = ""
     @Published var role: UserRole = .employer
     @Published var isLoading = false
+    @Published var isSaving = false
+    @Published var householdCode: String = ""
 
     private let api: WeekAPIClient
     private let sessionStore: SessionStore
@@ -221,6 +223,9 @@ final class WeekViewModel: ObservableObject {
         if let mealTime, !mealTime.isEmpty {
             payload["meal_time"] = mealTime
         }
+        if let existing {
+            payload["id"] = existing.id
+        }
         return await mutate(payload)
     }
 
@@ -238,6 +243,8 @@ final class WeekViewModel: ObservableObject {
     }
 
     private func mutate(_ payload: [String: Any]) async -> Bool {
+        isSaving = true
+        defer { isSaving = false }
         do {
             try await writePlan(payload)
             return true
@@ -293,6 +300,10 @@ final class WeekViewModel: ObservableObject {
         tasks = week.tasks
         meals = week.meals
         notes = week.notes
+        if let code = week.householdCode, !code.isEmpty {
+            householdCode = code
+            sessionStore.updateHouseholdCode(code)
+        }
         if selectedDate.isEmpty || !WeekCalendar.datesInWeek(starting: weekStart).contains(selectedDate) {
             selectedDate = WeekCalendar.datesInWeek(starting: weekStart).contains(WeekCalendar.todayString())
                 ? WeekCalendar.todayString()

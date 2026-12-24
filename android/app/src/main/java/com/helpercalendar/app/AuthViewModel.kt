@@ -34,6 +34,9 @@ class AuthViewModel @JvmOverloads constructor(
     private val _createdHouseholdId = MutableStateFlow<String?>(null)
     val createdHouseholdId: StateFlow<String?> = _createdHouseholdId.asStateFlow()
 
+    private val _createdHouseholdCode = MutableStateFlow<String?>(null)
+    val createdHouseholdCode: StateFlow<String?> = _createdHouseholdCode.asStateFlow()
+
     private var pendingSession: SessionState? = null
 
     fun setHouseholdId(value: String) {
@@ -62,10 +65,12 @@ class AuthViewModel @JvmOverloads constructor(
                     sessionToken = response.sessionToken,
                     role = roleFromWire(response.role),
                     householdId = response.householdId,
+                    householdCode = response.householdCode,
                 )
                 _createdHelperCode.value = response.helperCode
                 _createdHouseholdId.value = response.householdId
-                sessionStore.setLastHouseholdId(response.householdId)
+                _createdHouseholdCode.value = response.householdCode ?: response.householdId
+                sessionStore.setLastHouseholdId(response.householdCode ?: response.householdId)
                 _pin.value = ""
             } catch (error: Exception) {
                 _errorMessage.value = localizedAuthError(error)
@@ -116,6 +121,7 @@ class AuthViewModel @JvmOverloads constructor(
                         sessionToken = response.sessionToken,
                         role = roleFromWire(response.role),
                         householdId = response.householdId,
+                        householdCode = response.householdCode,
                     ),
                 )
                 _pin.value = ""

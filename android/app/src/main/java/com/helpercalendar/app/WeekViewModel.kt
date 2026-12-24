@@ -56,6 +56,12 @@ class WeekViewModel @JvmOverloads constructor(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
+    private val _householdCode = MutableStateFlow(sessionStore.session.value?.householdCode ?: "")
+    val householdCode: StateFlow<String> = _householdCode.asStateFlow()
+
     private var pollJob: Job? = null
     private var networkObserverId: UUID? = null
 
@@ -247,6 +253,7 @@ class WeekViewModel @JvmOverloads constructor(
                 put("dish_original", dish)
                 put("notes_original", notes)
                 if (!mealTime.isNullOrBlank()) put("meal_time", mealTime)
+                if (existing != null) put("id", existing.id)
             },
         )
     }
@@ -266,6 +273,7 @@ class WeekViewModel @JvmOverloads constructor(
     }
 
     private suspend fun mutate(payload: JsonObject): Boolean {
+        _isSaving.value = true
         return try {
             writePlan(payload)
             true
@@ -292,6 +300,8 @@ class WeekViewModel @JvmOverloads constructor(
                 _errorMessage.value = localizedSaveError(retryError)
                 false
             }
+        } finally {
+            _isSaving.value = false
         }
     }
 
@@ -323,6 +333,10 @@ class WeekViewModel @JvmOverloads constructor(
         _tasks.value = week.tasks
         _meals.value = week.meals
         _notes.value = week.notes
+        week.householdCode?.takeIf { it.isNotBlank() }?.let { code ->
+            _householdCode.value = code
+            sessionStore.updateHouseholdCode(code)
+        }
         val dates = WeekCalendar.datesInWeek(week.weekStart)
         if (_selectedDate.value.isEmpty() || !dates.contains(_selectedDate.value)) {
             _selectedDate.value = if (dates.contains(WeekCalendar.todayString())) {

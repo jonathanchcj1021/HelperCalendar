@@ -6,8 +6,9 @@ import {
   householdRowPath,
   householdTaskPath,
   householdWeekPlanPath,
+  isMealUpdate,
   isTaskUpdate,
-  MEAL_CONFLICT,
+  mealPatchPath,
   readRows,
   TASK_COMPLETION_CONFLICT,
   upsertPath,
@@ -216,24 +217,39 @@ Deno.serve((req) =>
       }
       const dish = await translatePair(payload.dish_original);
       const notes = await translatePair(typeof payload.notes_original === "string" ? payload.notes_original : "");
-      const savedRes = await rest(upsertPath("meals", MEAL_CONFLICT), {
-        method: "POST",
-        headers: { Prefer: "resolution=merge-duplicates,return=representation" },
-        body: JSON.stringify({
-          household_id: session.household_id,
-          week_plan_id: payload.week_plan_id,
-          meal_date: payload.meal_date,
-          meal_slot: payload.meal_slot,
-          dish_original: payload.dish_original,
-          dish_zh_hant: dish.zhHant,
-          dish_en: dish.en,
-          notes_original: typeof payload.notes_original === "string" ? payload.notes_original : "",
-          notes_zh_hant: notes.zhHant,
-          notes_en: notes.en,
-          meal_time: payload.meal_time ?? null,
-          translation_failed: dish.failed || notes.failed,
-        }),
-      });
+      const mealFields = {
+        household_id: session.household_id,
+        week_plan_id: payload.week_plan_id,
+        meal_date: payload.meal_date,
+        meal_slot: payload.meal_slot,
+        dish_original: payload.dish_original,
+        dish_zh_hant: dish.zhHant,
+        dish_en: dish.en,
+        notes_original: typeof payload.notes_original === "string" ? payload.notes_original : "",
+        notes_zh_hant: notes.zhHant,
+        notes_en: notes.en,
+        meal_time: payload.meal_time ?? null,
+        translation_failed: dish.failed || notes.failed,
+      };
+      let savedRes: Response;
+      if (payload.id != null) {
+        if (!isMealUpdate(payload.id)) return invalidId(correlationId);
+        const owned = await confirmHouseholdRow("meals", payload.id, session.household_id);
+        if (owned === "error") {
+          logJson(correlationId, "error", "upsert_meal_lookup_failed", { household_id: session.household_id });
+          return writeFailedResponse(correlationId, "Unable to save meal");
+        }
+        if (owned === "missing") return notFound(correlationId);
+        savedRes = await rest(mealPatchPath(payload.id, session.household_id), {
+          method: "PATCH",
+          body: JSON.stringify(mealFields),
+        });
+      } else {
+        savedRes = await rest("meals", {
+          method: "POST",
+          body: JSON.stringify(mealFields),
+        });
+      }
       if (!savedRes.ok) {
         logJson(correlationId, "error", "upsert_meal_failed", { status: savedRes.status });
         return writeFailedResponse(correlationId, "Unable to save meal");

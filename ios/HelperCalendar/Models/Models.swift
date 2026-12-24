@@ -7,6 +7,14 @@ struct SessionState: Codable {
     let sessionToken: String
     let role: UserRole
     let householdId: String
+    let householdCode: String?
+
+    init(sessionToken: String, role: UserRole, householdId: String, householdCode: String? = nil) {
+        self.sessionToken = sessionToken
+        self.role = role
+        self.householdId = householdId
+        self.householdCode = householdCode
+    }
 }
 
 struct WeekTask: Codable, Identifiable, Equatable {
@@ -156,6 +164,7 @@ struct WeekResponse: Codable {
     let weekPlanId: String
     let weekStart: String
     let role: UserRole
+    let householdCode: String?
     let tasks: [WeekTask]
     let meals: [WeekMeal]
     let notes: [WeekNote]
@@ -164,6 +173,25 @@ struct WeekResponse: Codable {
         case role, tasks, meals, notes
         case weekPlanId = "week_plan_id"
         case weekStart = "week_start"
+        case householdCode = "household_code"
+    }
+
+    init(
+        weekPlanId: String,
+        weekStart: String,
+        role: UserRole,
+        householdCode: String? = nil,
+        tasks: [WeekTask],
+        meals: [WeekMeal],
+        notes: [WeekNote]
+    ) {
+        self.weekPlanId = weekPlanId
+        self.weekStart = weekStart
+        self.role = role
+        self.householdCode = householdCode
+        self.tasks = tasks
+        self.meals = meals
+        self.notes = notes
     }
 }
 
@@ -171,12 +199,14 @@ struct CreateHouseholdResponse: Codable {
     let sessionToken: String
     let role: UserRole
     let householdId: String
+    let householdCode: String?
     let helperCode: String
 
     enum CodingKeys: String, CodingKey {
         case role
         case sessionToken = "session_token"
         case householdId = "household_id"
+        case householdCode = "household_code"
         case helperCode = "helper_code"
     }
 }
@@ -185,11 +215,13 @@ struct JoinHouseholdResponse: Codable {
     let sessionToken: String
     let role: UserRole
     let householdId: String
+    let householdCode: String?
 
     enum CodingKeys: String, CodingKey {
         case role
         case sessionToken = "session_token"
         case householdId = "household_id"
+        case householdCode = "household_code"
     }
 }
 
@@ -286,6 +318,17 @@ enum WeekCalendar {
         calendar.timeZone = TimeZone.current
         let weekday = calendar.component(.weekday, from: date)
         return weekday == 1 ? 6 : weekday - 2
+    }
+
+    static func progressLabel(for isoDate: String, language: AppLanguage) -> String {
+        let formatter = formatter()
+        guard let date = formatter.date(from: isoDate) else { return isoDate }
+        let display = DateFormatter()
+        display.calendar = Calendar(identifier: .gregorian)
+        display.timeZone = TimeZone.current
+        display.locale = Locale(identifier: language == .zhHant ? "zh_Hant" : "en_US")
+        display.dateFormat = language == .zhHant ? "EEEE M月d日" : "EEEE d MMM"
+        return display.string(from: date)
     }
 }
 

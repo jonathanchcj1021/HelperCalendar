@@ -68,9 +68,9 @@ Set these Edge Function secrets (local `.env` for `supabase functions serve`, an
 
 Database writes still go through Edge Functions using the service role; RLS blocks direct anon access to tables.
 
-### Join requires `household_id`
+### Join requires a household code
 
-`join-household` expects JSON with `mode` (`employer` or `helper`), `secret` (PIN or 6-digit helper code), and **`household_id`** (UUID). Join currently also needs `household_id` so the PIN is not scanned across every household. The apps show a Household ID field on join; create a household first and copy `household_id` from the create response (or Settings) for other members.
+`join-household` expects JSON with `mode` (`employer` or `helper`), `secret` (PIN or 6-digit helper code), and **`household_id`** or **`household_code`**. The public household code is 8 characters. A legacy UUID `household_id` is still accepted. The apps show the household code on create and in Settings; other members type that code to join.
 
 Failed PIN or invite checks are recorded in `join_attempts`. Eight or more failures for the same household in 15 minutes return HTTP 429 with error code `TOO_MANY_ATTEMPTS`.
 
@@ -163,9 +163,9 @@ Debug APK: `android/app/build/outputs/apk/debug/app-debug.apk` — sideload for 
 
 1. **Backend:** `npx supabase start`, `db reset`, `functions serve --no-verify-jwt`; `deno test supabase/tests` → all pass.
 2. **Configure** both apps with URL and anon key from `supabase status`.
-3. **Phone A:** Create household with a PIN; note **`household_id`** and helper code from the response / Settings.
-4. **Phone B (family):** Join with same `household_id`, PIN, mode employer.
-5. **Phone C (helper):** Join with `household_id`, 6-digit helper code, mode helper.
+3. **Phone A:** Create household with a PIN; note **`household_code`** and helper code from the response / Settings.
+4. **Phone B (family):** Join with same household code, PIN, mode employer.
+5. **Phone C (helper):** Join with household code, 6-digit helper code, mode helper.
 6. **Employer:** Add a task and a meal for the current week (Monday-start).
 7. **Helper:** Toggle the task and mark the meal cooked; add a note.
 8. **Employer (other device):** Within ~4s polling, week view updates without pull-to-refresh.

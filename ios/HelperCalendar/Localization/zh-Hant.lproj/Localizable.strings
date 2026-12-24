@@ -6,7 +6,7 @@
 "auth.create_household" = "建立家庭";
 "auth.join_family" = "家人加入";
 "auth.join_with_pin" = "用 PIN 加入";
-"auth.household_id" = "家庭編號";
+"auth.household_id" = "家庭碼";
 "auth.helper_hint" = "姐姐只可以用 6 位加入碼進入。";
 "auth.invite_code" = "加入碼";
 "auth.join_as_helper" = "以姐姐身份加入";
@@ -63,7 +63,10 @@
 "common.save" = "儲存";
 "error.pin_format" = "PIN 必須係 4 至 6 位數字。";
 "error.invite_format" = "加入碼必須係 6 位數字。";
-"error.household_required" = "請輸入家庭編號。";
+"error.household_required" = "請輸入家庭碼。";
+"common.copy" = "複製";
+"common.copied" = "已複製";
+"week.saving" = "儲存中…";
 "error.invalid_pin" = "未能加入家庭。";
 "error.invalid_invite" = "請用姐姐加入碼。";
 "error.join_failed" = "未能加入家庭。";

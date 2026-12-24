@@ -36,10 +36,21 @@ final class SessionStore: ObservableObject {
 
     func save(_ session: SessionState) {
         self.session = session
-        lastHouseholdId = session.householdId
+        lastHouseholdId = session.householdCode?.isEmpty == false ? session.householdCode! : session.householdId
         if let data = try? JSONEncoder().encode(session) {
             UserDefaults.standard.set(data, forKey: sessionKey)
         }
+    }
+
+    func updateHouseholdCode(_ code: String) {
+        guard let session else { return }
+        let updated = SessionState(
+            sessionToken: session.sessionToken,
+            role: session.role,
+            householdId: session.householdId,
+            householdCode: code
+        )
+        save(updated)
     }
 
     func clear() {

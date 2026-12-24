@@ -63,7 +63,7 @@ struct ProgressViewScreen: View {
         let doneTasks = tasks.filter(\.completed).count
         let cookedMeals = meals.filter(\.cooked).count
         return VStack(alignment: .leading, spacing: 8) {
-            Text(date)
+            Text(WeekCalendar.progressLabel(for: date, language: sessionStore.language))
                 .font(AppTheme.headingFont)
                 .foregroundStyle(AppTheme.header)
             Text("\(L10n.t("week.tasks", language: sessionStore.language)): \(doneTasks)/\(tasks.count)")

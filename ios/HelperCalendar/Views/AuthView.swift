@@ -117,10 +117,17 @@ struct AuthView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.t("auth.created", language: sessionStore.language))
                 .font(AppTheme.headingFont)
-            if let householdId = viewModel.createdHouseholdId {
-                Text("\(L10n.t("auth.household_id", language: sessionStore.language)): \(householdId)")
+            if let householdCode = viewModel.createdHouseholdCode {
+                HStack {
+                    Text("\(L10n.t("auth.household_id", language: sessionStore.language)): \(householdCode)")
+                        .font(AppTheme.headingFont)
+                        .textSelection(.enabled)
+                    Spacer()
+                    Button(L10n.t("common.copy", language: sessionStore.language)) {
+                        UIPasteboard.general.string = householdCode
+                    }
                     .font(AppTheme.captionFont)
-                    .textSelection(.enabled)
+                }
             }
             Text("\(L10n.t("auth.invite_code", language: sessionStore.language)): \(helperCode)")
                 .font(AppTheme.bodyFont)

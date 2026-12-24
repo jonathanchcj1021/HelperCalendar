@@ -27,11 +27,17 @@ class SessionStore(context: Context) {
 
     fun save(session: SessionState) {
         _session.value = session
-        _lastHouseholdId.value = session.householdId
+        val displayCode = session.householdCode?.takeIf { it.isNotBlank() } ?: session.householdId
+        _lastHouseholdId.value = displayCode
         prefs.edit()
             .putString(SESSION_KEY, json.encodeToString(StoredSession.from(session)))
-            .putString(HOUSEHOLD_KEY, session.householdId)
+            .putString(HOUSEHOLD_KEY, displayCode)
             .apply()
+    }
+
+    fun updateHouseholdCode(code: String) {
+        val current = _session.value ?: return
+        save(current.copy(householdCode = code))
     }
 
     fun clear() {
@@ -82,11 +88,13 @@ class SessionStore(context: Context) {
         val sessionToken: String,
         val role: String,
         val householdId: String,
+        val householdCode: String? = null,
     ) {
         fun toSession(): SessionState = SessionState(
             sessionToken = sessionToken,
             role = roleFromWire(role),
             householdId = householdId,
+            householdCode = householdCode,
         )
 
         companion object {
@@ -94,6 +102,7 @@ class SessionStore(context: Context) {
                 sessionToken = session.sessionToken,
                 role = if (session.role == UserRole.HELPER) "helper" else "employer",
                 householdId = session.householdId,
+                householdCode = session.householdCode,
             )
         }
     }

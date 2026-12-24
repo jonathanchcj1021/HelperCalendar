@@ -8,7 +8,7 @@
     <string name="auth_create_household">建立家庭</string>
     <string name="auth_join_family">家人加入</string>
     <string name="auth_join_with_pin">用 PIN 加入</string>
-    <string name="auth_household_id">家庭編號</string>
+    <string name="auth_household_id">家庭碼</string>
     <string name="auth_helper_hint">姐姐只可以用 6 位加入碼進入。</string>
     <string name="auth_invite_code">加入碼</string>
     <string name="auth_join_as_helper">以姐姐身份加入</string>
@@ -65,7 +65,10 @@
     <string name="common_save">儲存</string>
     <string name="error_pin_format">PIN 必須係 4 至 6 位數字。</string>
     <string name="error_invite_format">加入碼必須係 6 位數字。</string>
-    <string name="error_household_required">請輸入家庭編號。</string>
+    <string name="error_household_required">請輸入家庭碼。</string>
+    <string name="common_copy">複製</string>
+    <string name="common_copied">已複製</string>
+    <string name="week_saving">儲存中…</string>
     <string name="error_invalid_pin">未能加入家庭。</string>
     <string name="error_invalid_invite">請用姐姐加入碼。</string>
     <string name="error_join_failed">未能加入家庭。</string>

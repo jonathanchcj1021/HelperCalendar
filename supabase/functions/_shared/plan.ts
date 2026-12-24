@@ -3,7 +3,6 @@ import { dateInWeek, sundayOf } from "./week.ts";
 
 export const WEEK_PLAN_CONFLICT = "household_id,week_start";
 export const TASK_COMPLETION_CONFLICT = "task_id,completion_date";
-export const MEAL_CONFLICT = "week_plan_id,meal_date,meal_slot";
 export const HELPER_MUTATE_ACTIONS = new Set(["toggle_task", "toggle_meal", "add_note"]);
 
 export function helperMayMutate(action: string | undefined): boolean {
@@ -39,15 +38,25 @@ export function getWeekBody<TTask, TMeal, TNote>(
   tasks: TTask[],
   meals: TMeal[],
   notes: TNote[],
+  householdCode: string | null = null,
 ): {
   week_start: string;
   week_plan_id: string;
   role: string;
+  household_code: string | null;
   tasks: TTask[];
   meals: TMeal[];
   notes: TNote[];
 } {
-  return { week_start: weekStart, week_plan_id: weekPlanId, role, tasks, meals, notes };
+  return {
+    week_start: weekStart,
+    week_plan_id: weekPlanId,
+    role,
+    household_code: householdCode,
+    tasks,
+    meals,
+    notes,
+  };
 }
 
 export function completionsWeekPath(taskIds: string[], weekStart: string): string | null {
@@ -82,6 +91,14 @@ export function hasAffectedRows(rows: unknown[]): boolean {
 
 export function isTaskUpdate(id: unknown): id is string {
   return isUuid(id);
+}
+
+export function isMealUpdate(id: unknown): id is string {
+  return isUuid(id);
+}
+
+export function mealPatchPath(id: string, householdId: string): string {
+  return `meals?id=eq.${id}&household_id=eq.${householdId}`;
 }
 
 export async function readRows<T>(res: Response): Promise<T[] | null> {

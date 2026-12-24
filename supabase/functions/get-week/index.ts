@@ -123,6 +123,13 @@ Deno.serve((req) =>
       logJson(correlationId, "error", "notes_read_failed", { status: notesRes.status });
       return writeFailedResponse(correlationId, "Unable to load week");
     }
+    const householdRes = await rest(`households?id=eq.${session.household_id}&select=household_code`);
+    const householdRows = await readRows<{ household_code?: string }>(householdRes);
+    if (!householdRows) {
+      logJson(correlationId, "error", "household_code_read_failed", { household_id: session.household_id });
+      return writeFailedResponse(correlationId, "Unable to load week");
+    }
+    const householdCode = householdRows[0]?.household_code ?? null;
     const expanded: Array<TaskRow & { date: string; completed: boolean }> = [];
     for (const task of tasks) {
       for (const date of datesForTask(task, weekStart)) {
@@ -130,6 +137,6 @@ Deno.serve((req) =>
         expanded.push({ ...task, date, completed: done });
       }
     }
-    return jsonResponse(getWeekBody(weekStart, plan.id, session.role, expanded, meals, notes), 200, correlationId);
+    return jsonResponse(getWeekBody(weekStart, plan.id, session.role, expanded, meals, notes, householdCode), 200, correlationId);
   })
 );

@@ -1,5 +1,7 @@
 package com.helpercalendar.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +34,10 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -65,8 +70,10 @@ fun WeekScreen(
     val notes by viewModel.notes.collectAsState()
     val role by viewModel.role.collectAsState()
     val error by viewModel.errorMessage.collectAsState()
+    val saving by viewModel.isSaving.collectAsState()
     val canEdit = WeekViewModel.canEditPlan(role)
-    val canWrite = !offline
+    val canWrite = !offline && !saving
+    val haptic = LocalHapticFeedback.current
     val weekDates = WeekCalendar.datesInWeek(weekStart)
     val selectedTasks = tasks.filter { it.date == selectedDate }
     val selectedMeals = meals.filter { it.date == selectedDate }.sortedBy {
@@ -159,8 +166,14 @@ fun WeekScreen(
                     canWrite = canWrite,
                     t = t,
                     onEdit = { editingMeal = meal },
-                    onToggle = { viewModel.toggleMeal(meal) },
+                    onToggle = {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                        viewModel.toggleMeal(meal)
+                    },
                 )
+            }
+            if (canEdit) {
+                PrimaryButton(t("week_add_meal"), enabled = canWrite) { showAddMeal = true }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,10 +195,17 @@ fun WeekScreen(
                         .padding(14.dp),
                     verticalAlignment = Alignment.Top,
                 ) {
+                    val checkScale by animateFloatAsState(if (task.completed) 1.08f else 1f, label = "task-check")
                     Checkbox(
                         checked = task.completed,
-                        onCheckedChange = { if (canWrite) viewModel.toggleTask(task) },
+                        onCheckedChange = {
+                            if (canWrite) {
+                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                viewModel.toggleTask(task)
+                            }
+                        },
                         enabled = canWrite,
+                        modifier = Modifier.scale(checkScale),
                     )
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
@@ -205,6 +225,9 @@ fun WeekScreen(
                         }
                     }
                 }
+            }
+            if (canEdit) {
+                PrimaryButton(t("week_add_task"), enabled = canWrite) { showAddTask = true }
             }
 
             Text(t("week_notes"), style = AppTheme.heading.copy(color = AppTheme.accent))
@@ -229,9 +252,10 @@ fun WeekScreen(
                 textStyle = AppTheme.body,
                 placeholder = { Text(t("week_note_placeholder"), style = AppTheme.caption) },
             )
-            PrimaryButton(t("week_add_note"), enabled = canWrite) {
+            PrimaryButton(if (saving) t("week_saving") else t("week_add_note"), enabled = canWrite) {
                 scope.launch {
                     if (viewModel.addNote(noteText)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         noteText = ""
                     }
                 }
@@ -256,6 +280,7 @@ fun WeekScreen(
             onSave = { id, text, repeats, days ->
                 scope.launch {
                     if (viewModel.saveTask(id, text, repeats, days)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         showAddTask = false
                         editingTask = null
                     }
@@ -284,6 +309,7 @@ fun WeekScreen(
             onSave = { existing, slot, dish, mealNotes, mealTime ->
                 scope.launch {
                     if (viewModel.saveMeal(existing, slot, dish, mealNotes, mealTime)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         showAddMeal = false
                         editingMeal = null
                     }
@@ -310,10 +336,14 @@ private fun MealCard(
     onEdit: () -> Unit,
     onToggle: () -> Unit,
 ) {
+    val cardColor by animateColorAsState(
+        if (meal.cooked) AppTheme.cooked else AppTheme.card,
+        label = "meal-cooked",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (meal.cooked) AppTheme.cooked else AppTheme.card, RoundedCornerShape(12.dp)),
+            .background(cardColor, RoundedCornerShape(12.dp)),
     ) {
         Box(
             modifier = Modifier
@@ -403,7 +433,7 @@ private fun TaskEditorDialog(
             TextButton(
                 onClick = { onSave(task?.id, text, repeats, days.toList()) },
                 enabled = text.trim().isNotEmpty() && canWrite,
-            ) { Text(t("common_save")) }
+            ) { Text(if (canWrite) t("common_save") else t("week_saving")) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
@@ -421,7 +451,7 @@ private fun MealEditorDialog(
     onSave: (WeekMeal?, MealSlot, String, String, String?) -> Unit,
     onDelete: (WeekMeal) -> Unit,
 ) {
-    var slot by remember { mutableStateOf(meal?.slot ?: MealSlot.LUNCH) }
+    var slot by remember { mutableStateOf(meal?.slot ?: MealSlot.DINNER) }
     var dish by remember { mutableStateOf(meal?.dishOriginal ?: "") }
     var notes by remember { mutableStateOf(meal?.notesOriginal ?: "") }
     var mealTime by remember { mutableStateOf(meal?.mealTime ?: "") }
@@ -460,7 +490,7 @@ private fun MealEditorDialog(
             TextButton(
                 onClick = { onSave(meal, slot, dish, notes, mealTime) },
                 enabled = dish.trim().isNotEmpty() && canWrite,
-            ) { Text(t("common_save")) }
+            ) { Text(if (canWrite) t("common_save") else t("week_saving")) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
