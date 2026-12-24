@@ -38,6 +38,8 @@ targets:
       path: HelperCalendar/Info.plist
       properties:
         CFBundleDisplayName: HelperCalendar
+        CFBundleIconName: AppIcon
+        ITSAppUsesNonExemptEncryption: false
         UILaunchScreen: {}
         UISupportedInterfaceOrientations:
           - UIInterfaceOrientationPortrait
