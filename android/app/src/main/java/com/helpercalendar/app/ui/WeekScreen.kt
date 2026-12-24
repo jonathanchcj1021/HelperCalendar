@@ -1,0 +1,474 @@
+package com.helpercalendar.app.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.helpercalendar.app.AppLanguage
+import com.helpercalendar.app.AppServices
+import com.helpercalendar.app.MealSlot
+import com.helpercalendar.app.UserRole
+import com.helpercalendar.app.WeekCalendar
+import com.helpercalendar.app.WeekMeal
+import com.helpercalendar.app.WeekTask
+import com.helpercalendar.app.WeekViewModel
+import com.helpercalendar.app.displayDish
+import com.helpercalendar.app.displayNotes
+import com.helpercalendar.app.displayText
+import com.helpercalendar.app.ui.theme.AppTheme
+import kotlinx.coroutines.launch
+
+@Composable
+fun WeekScreen(
+    modifier: Modifier = Modifier,
+    language: AppLanguage,
+    viewModel: WeekViewModel = viewModel(),
+) {
+    val t = { key: String -> AppServices.sessionStore.t(key) }
+    val offline by viewModel.offline.collectAsState()
+    val weekStart by viewModel.weekStart.collectAsState()
+    val selectedDate by viewModel.selectedDate.collectAsState()
+    val tasks by viewModel.tasks.collectAsState()
+    val meals by viewModel.meals.collectAsState()
+    val notes by viewModel.notes.collectAsState()
+    val role by viewModel.role.collectAsState()
+    val error by viewModel.errorMessage.collectAsState()
+    val canEdit = WeekViewModel.canEditPlan(role)
+    val canWrite = !offline
+    val weekDates = WeekCalendar.datesInWeek(weekStart)
+    val selectedTasks = tasks.filter { it.date == selectedDate }
+    val selectedMeals = meals.filter { it.date == selectedDate }.sortedBy {
+        when (it.slot) {
+            MealSlot.BREAKFAST -> 0
+            MealSlot.LUNCH -> 1
+            MealSlot.DINNER -> 2
+        }
+    }
+    val selectedNotes = notes.filter { it.noteDate == selectedDate }
+    var noteText by remember { mutableStateOf("") }
+    var showAddTask by remember { mutableStateOf(false) }
+    var showAddMeal by remember { mutableStateOf(false) }
+    var editingTask by remember { mutableStateOf<WeekTask?>(null) }
+    var editingMeal by remember { mutableStateOf<WeekMeal?>(null) }
+    val scope = rememberCoroutineScope()
+
+    DisposableEffect(Unit) {
+        viewModel.startVisibleSession()
+        onDispose { viewModel.stopVisibleSession() }
+    }
+
+    Column(modifier = modifier.fillMaxSize().background(AppTheme.background)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AppTheme.header)
+                .padding(20.dp),
+        ) {
+            Text(
+                if (role == UserRole.HELPER) t("role_helper") else t("role_family"),
+                style = AppTheme.caption.copy(color = Color.White.copy(alpha = 0.8f)),
+            )
+            Text(t("week_title"), style = AppTheme.title)
+        }
+        if (offline) {
+            Text(
+                t("error_offline_cached"),
+                style = AppTheme.caption.copy(color = AppTheme.warning),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AppTheme.warningBackground)
+                    .padding(12.dp),
+            )
+        }
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            weekDates.forEachIndexed { index, date ->
+                val selected = selectedDate == date
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (selected) AppTheme.header else AppTheme.dayIdle, RoundedCornerShape(10.dp))
+                        .clickable { viewModel.selectDate(date) }
+                        .padding(vertical = 10.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(weekdayLabel(index, t), style = AppTheme.caption.copy(color = if (selected) Color.White else AppTheme.text))
+                    Text(date.takeLast(2), style = AppTheme.body.copy(color = if (selected) Color.White else AppTheme.text))
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .verticalScroll(rememberScrollState())
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("week_meals"), style = AppTheme.heading.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
+                if (canEdit) {
+                    TextButton(onClick = { showAddMeal = true }, enabled = canWrite) {
+                        Text(t("week_add_meal"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                    }
+                }
+            }
+            if (selectedMeals.isEmpty()) {
+                Text(t("week_no_meals"), style = AppTheme.body.copy(color = AppTheme.muted))
+            }
+            selectedMeals.forEach { meal ->
+                MealCard(
+                    meal = meal,
+                    language = language,
+                    canEdit = canEdit,
+                    canWrite = canWrite,
+                    t = t,
+                    onEdit = { editingMeal = meal },
+                    onToggle = { viewModel.toggleMeal(meal) },
+                )
+            }
+
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(t("week_tasks"), style = AppTheme.heading.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
+                if (canEdit) {
+                    TextButton(onClick = { showAddTask = true }, enabled = canWrite) {
+                        Text(t("week_add_task"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                    }
+                }
+            }
+            if (selectedTasks.isEmpty()) {
+                Text(t("week_no_tasks"), style = AppTheme.body.copy(color = AppTheme.muted))
+            }
+            selectedTasks.forEach { task ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AppTheme.card, RoundedCornerShape(12.dp))
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.Top,
+                ) {
+                    Checkbox(
+                        checked = task.completed,
+                        onCheckedChange = { if (canWrite) viewModel.toggleTask(task) },
+                        enabled = canWrite,
+                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            task.displayText(language),
+                            style = AppTheme.body.copy(
+                                color = if (task.completed) AppTheme.muted else AppTheme.text,
+                                textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
+                            ),
+                        )
+                        if (task.translationFailed) {
+                            Text(t("week_untranslated"), style = AppTheme.caption.copy(color = AppTheme.warning))
+                        }
+                    }
+                    if (canEdit) {
+                        TextButton(onClick = { editingTask = task }, enabled = canWrite) {
+                            Text(t("week_edit"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                        }
+                    }
+                }
+            }
+
+            Text(t("week_notes"), style = AppTheme.heading.copy(color = AppTheme.accent))
+            selectedNotes.forEach { note ->
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(AppTheme.warningBackground, RoundedCornerShape(12.dp))
+                        .padding(12.dp),
+                ) {
+                    Text(note.displayText(language), style = AppTheme.body)
+                    if (note.translationFailed) {
+                        Text(t("week_untranslated"), style = AppTheme.caption.copy(color = AppTheme.warning))
+                    }
+                }
+            }
+            OutlinedTextField(
+                value = noteText,
+                onValueChange = { noteText = it },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = canWrite,
+                textStyle = AppTheme.body,
+                placeholder = { Text(t("week_note_placeholder"), style = AppTheme.caption) },
+            )
+            PrimaryButton(t("week_add_note"), enabled = canWrite) {
+                scope.launch {
+                    if (viewModel.addNote(noteText)) {
+                        noteText = ""
+                    }
+                }
+            }
+            if (error != null && !offline) {
+                Text(error ?: "", style = AppTheme.caption.copy(color = Color.Red))
+            }
+        }
+    }
+
+    if (showAddTask || editingTask != null) {
+        TaskEditorDialog(
+            task = editingTask,
+            selectedDate = selectedDate,
+            canWrite = canWrite,
+            error = error,
+            t = t,
+            onDismiss = {
+                showAddTask = false
+                editingTask = null
+            },
+            onSave = { id, text, repeats, days ->
+                scope.launch {
+                    if (viewModel.saveTask(id, text, repeats, days)) {
+                        showAddTask = false
+                        editingTask = null
+                    }
+                }
+            },
+            onDelete = { task ->
+                scope.launch {
+                    if (viewModel.deleteTask(task)) {
+                        editingTask = null
+                    }
+                }
+            },
+        )
+    }
+
+    if (showAddMeal || editingMeal != null) {
+        MealEditorDialog(
+            meal = editingMeal,
+            canWrite = canWrite,
+            error = error,
+            t = t,
+            onDismiss = {
+                showAddMeal = false
+                editingMeal = null
+            },
+            onSave = { existing, slot, dish, mealNotes, mealTime ->
+                scope.launch {
+                    if (viewModel.saveMeal(existing, slot, dish, mealNotes, mealTime)) {
+                        showAddMeal = false
+                        editingMeal = null
+                    }
+                }
+            },
+            onDelete = { meal ->
+                scope.launch {
+                    if (viewModel.deleteMeal(meal)) {
+                        editingMeal = null
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun MealCard(
+    meal: WeekMeal,
+    language: AppLanguage,
+    canEdit: Boolean,
+    canWrite: Boolean,
+    t: (String) -> String,
+    onEdit: () -> Unit,
+    onToggle: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(if (meal.cooked) AppTheme.cooked else AppTheme.card, RoundedCornerShape(12.dp)),
+    ) {
+        Box(
+            modifier = Modifier
+                .width(4.dp)
+                .height(120.dp)
+                .background(AppTheme.accent)
+                .align(Alignment.CenterStart),
+        )
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                val slot = t("meal_${meal.slot.wire}")
+                val time = meal.mealTime?.let { " · $it" } ?: ""
+                val cooked = if (meal.cooked) " · ${t("week_cooked")}" else ""
+                Text("$slot$time$cooked", style = AppTheme.caption.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
+                if (canEdit) {
+                    TextButton(onClick = onEdit, enabled = canWrite) {
+                        Text(t("week_edit"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                    }
+                }
+            }
+            Text(meal.displayDish(language), style = AppTheme.body)
+            if (meal.notesOriginal.isNotEmpty()) {
+                Text(meal.displayNotes(language), style = AppTheme.caption)
+            }
+            if (meal.translationFailed) {
+                Text(t("week_untranslated"), style = AppTheme.caption.copy(color = AppTheme.warning))
+            }
+            TextButton(onClick = onToggle, enabled = canWrite) {
+                Text(
+                    if (meal.cooked) t("week_mark_uncooked") else t("week_mark_cooked"),
+                    style = AppTheme.caption.copy(color = AppTheme.accent),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TaskEditorDialog(
+    task: WeekTask?,
+    selectedDate: String,
+    canWrite: Boolean,
+    error: String?,
+    t: (String) -> String,
+    onDismiss: () -> Unit,
+    onSave: (String?, String, Boolean, List<Boolean>) -> Unit,
+    onDelete: (WeekTask) -> Unit,
+) {
+    var text by remember { mutableStateOf(task?.originalText ?: "") }
+    var repeats by remember { mutableStateOf(task?.repeatsWeekly ?: false) }
+    val days = remember {
+        mutableStateListOf<Boolean>().also { list ->
+            val initial = task?.repeatDays?.takeIf { it.size == 7 }
+                ?: List(7) { index -> index == WeekCalendar.weekdayIndexMonday0(selectedDate) }
+            list.addAll(initial)
+        }
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (task == null) t("week_add_task") else t("week_edit"), style = AppTheme.heading) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(value = text, onValueChange = { text = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_task_placeholder")) })
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("week_repeats_weekly"), style = AppTheme.body, modifier = Modifier.weight(1f))
+                    Switch(checked = repeats, onCheckedChange = { repeats = it })
+                }
+                if (repeats) {
+                    (0..6).forEach { index ->
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(weekdayLabel(index, t), style = AppTheme.caption, modifier = Modifier.weight(1f))
+                            Switch(checked = days[index], onCheckedChange = { days[index] = it })
+                        }
+                    }
+                }
+                if (error != null) {
+                    Text(error, style = AppTheme.caption.copy(color = Color.Red))
+                }
+                if (task != null) {
+                    TextButton(onClick = { onDelete(task) }, enabled = canWrite) {
+                        Text(t("week_delete_task"), style = AppTheme.caption.copy(color = Color.Red))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(task?.id, text, repeats, days.toList()) },
+                enabled = text.trim().isNotEmpty() && canWrite,
+            ) { Text(t("common_save")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
+        },
+    )
+}
+
+@Composable
+private fun MealEditorDialog(
+    meal: WeekMeal?,
+    canWrite: Boolean,
+    error: String?,
+    t: (String) -> String,
+    onDismiss: () -> Unit,
+    onSave: (WeekMeal?, MealSlot, String, String, String?) -> Unit,
+    onDelete: (WeekMeal) -> Unit,
+) {
+    var slot by remember { mutableStateOf(meal?.slot ?: MealSlot.LUNCH) }
+    var dish by remember { mutableStateOf(meal?.dishOriginal ?: "") }
+    var notes by remember { mutableStateOf(meal?.notesOriginal ?: "") }
+    var mealTime by remember { mutableStateOf(meal?.mealTime ?: "") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (meal == null) t("week_add_meal") else t("week_edit"), style = AppTheme.heading) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MealSlot.entries.forEach { option ->
+                        TextButton(
+                            onClick = { if (meal == null) slot = option },
+                            enabled = meal == null,
+                        ) {
+                            Text(
+                                t("meal_${option.wire}"),
+                                style = AppTheme.caption.copy(color = if (slot == option) AppTheme.accent else AppTheme.muted),
+                            )
+                        }
+                    }
+                }
+                OutlinedTextField(value = dish, onValueChange = { dish = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_dish_placeholder")) })
+                OutlinedTextField(value = notes, onValueChange = { notes = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_meal_notes_placeholder")) })
+                OutlinedTextField(value = mealTime, onValueChange = { mealTime = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_meal_time_placeholder")) })
+                if (error != null) {
+                    Text(error, style = AppTheme.caption.copy(color = Color.Red))
+                }
+                if (meal != null) {
+                    TextButton(onClick = { onDelete(meal) }, enabled = canWrite) {
+                        Text(t("week_delete_meal"), style = AppTheme.caption.copy(color = Color.Red))
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onSave(meal, slot, dish, notes, mealTime) },
+                enabled = dish.trim().isNotEmpty() && canWrite,
+            ) { Text(t("common_save")) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
+        },
+    )
+}
+
+private fun weekdayLabel(index: Int, t: (String) -> String): String {
+    val keys = listOf("day_mon", "day_tue", "day_wed", "day_thu", "day_fri", "day_sat", "day_sun")
+    return t(keys[index])
+}

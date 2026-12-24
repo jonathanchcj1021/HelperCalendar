@@ -1,0 +1,332 @@
+import Foundation
+
+@MainActor
+final class WeekViewModel: ObservableObject {
+    @Published var weekStart: String = ""
+    @Published var selectedDate: String = ""
+    @Published var tasks: [WeekTask] = []
+    @Published var meals: [WeekMeal] = []
+    @Published var isOffline = false
+    @Published var errorMessage: String?
+
+    @Published var notes: [WeekNote] = []
+    @Published var weekPlanId: String = ""
+    @Published var role: UserRole = .employer
+    @Published var isLoading = false
+
+    private let api: WeekAPIClient
+    private let sessionStore: SessionStore
+    private let cache: WeekCaching
+    private let networkMonitor: ConnectivityMonitoring
+    private var pollTask: Task<Void, Never>?
+    private var networkObserverId: UUID?
+
+    nonisolated static func canEditPlan(role: UserRole) -> Bool {
+        role == .employer
+    }
+
+    nonisolated static func mealSlotForSave(existing: WeekMeal?, requested: MealSlot) -> MealSlot {
+        existing?.slot ?? requested
+    }
+
+    var canEditPlan: Bool {
+        Self.canEditPlan(role: role)
+    }
+
+    var canWrite: Bool {
+        !isOffline
+    }
+
+    var selectedTasks: [WeekTask] {
+        tasks.filter { $0.date == selectedDate }
+    }
+
+    var selectedMeals: [WeekMeal] {
+        meals.filter { $0.date == selectedDate }.sorted { lhs, rhs in
+            slotOrder(lhs.slot) < slotOrder(rhs.slot)
+        }
+    }
+
+    var selectedNotes: [WeekNote] {
+        notes.filter { $0.noteDate == selectedDate }
+    }
+
+    var weekDates: [String] {
+        WeekCalendar.datesInWeek(starting: weekStart)
+    }
+
+    init(
+        api: WeekAPIClient? = nil,
+        sessionStore: SessionStore? = nil,
+        cache: WeekCaching? = nil,
+        networkMonitor: ConnectivityMonitoring? = nil
+    ) {
+        let resolvedAPI = api ?? APIClient.shared
+        let resolvedStore = sessionStore ?? .shared
+        let resolvedCache = cache ?? WeekCache.shared
+        let resolvedMonitor = networkMonitor ?? NetworkMonitor.shared
+        self.api = resolvedAPI
+        self.sessionStore = resolvedStore
+        self.cache = resolvedCache
+        self.networkMonitor = resolvedMonitor
+        self.role = resolvedStore.session?.role ?? .employer
+        self.weekStart = WeekCalendar.mondayStart()
+        self.selectedDate = WeekCalendar.todayString()
+        if !WeekCalendar.datesInWeek(starting: weekStart).contains(selectedDate) {
+            selectedDate = weekStart
+        }
+        startNetworkObserver()
+    }
+
+    func startVisibleSession() async {
+        role = sessionStore.session?.role ?? role
+        startNetworkObserver()
+        await loadWeek()
+        api.subscribeToPlanChanges { [weak self] in
+            Task { @MainActor in
+                await self?.loadWeek(silent: true)
+            }
+        }
+        startPolling()
+    }
+
+    func stopVisibleSession() {
+        pollTask?.cancel()
+        pollTask = nil
+        api.unsubscribeFromPlanChanges()
+        if let networkObserverId {
+            networkMonitor.removeObserver(networkObserverId)
+            self.networkObserverId = nil
+        }
+    }
+
+    func loadWeek(silent: Bool = false) async {
+        if !silent { isLoading = true }
+        defer { if !silent { isLoading = false } }
+        isOffline = api.isOffline || !networkMonitor.isOnline
+        do {
+            let week = try await api.getWeek(weekStart: weekStart.isEmpty ? nil : weekStart)
+            apply(week)
+            errorMessage = isOffline ? L10n.t("error.offline_cached", language: sessionStore.language) : nil
+        } catch {
+            isOffline = api.isOffline || !networkMonitor.isOnline
+            if isOffline {
+                if let cached = cache.loadWeek() {
+                    apply(cached)
+                    errorMessage = L10n.t("error.offline_cached", language: sessionStore.language)
+                } else {
+                    errorMessage = L10n.t("error.offline", language: sessionStore.language)
+                }
+            } else {
+                if let cached = cache.loadWeek() {
+                    apply(cached)
+                }
+                errorMessage = localizedLoadError(error)
+            }
+        }
+    }
+
+    func selectDate(_ date: String) {
+        selectedDate = date
+    }
+
+    func toggleTask(_ task: WeekTask) async {
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return
+        }
+        _ = await mutate([
+            "action": "toggle_task",
+            "task_id": task.id,
+            "date": task.date,
+            "completed": !task.completed,
+        ])
+    }
+
+    func toggleMeal(_ meal: WeekMeal) async {
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return
+        }
+        _ = await mutate([
+            "action": "toggle_meal",
+            "meal_id": meal.id,
+            "cooked": !meal.cooked,
+        ])
+    }
+
+    @discardableResult
+    func addNote(_ text: String) async -> Bool {
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+        return await mutate([
+            "action": "add_note",
+            "note_date": selectedDate,
+            "original_text": trimmed,
+        ])
+    }
+
+    @discardableResult
+    func saveTask(id: String?, text: String, repeatsWeekly: Bool, repeatDays: [Bool]) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        var payload: [String: Any] = [
+            "action": "upsert_task",
+            "original_text": text,
+            "repeats_weekly": repeatsWeekly,
+            "repeat_days": repeatDays,
+            "task_date": selectedDate,
+        ]
+        if let id { payload["id"] = id }
+        return await mutate(payload)
+    }
+
+    @discardableResult
+    func deleteTask(_ task: WeekTask) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        return await mutate([
+            "action": "delete_task",
+            "task_id": task.id,
+        ])
+    }
+
+    @discardableResult
+    func saveMeal(existing: WeekMeal? = nil, slot: MealSlot, dish: String, notes: String, mealTime: String?) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        let resolvedSlot = Self.mealSlotForSave(existing: existing, requested: slot)
+        let mealDate = existing?.date ?? selectedDate
+        var payload: [String: Any] = [
+            "action": "upsert_meal",
+            "week_plan_id": weekPlanId,
+            "meal_date": mealDate,
+            "meal_slot": resolvedSlot.rawValue,
+            "dish_original": dish,
+            "notes_original": notes,
+        ]
+        if let mealTime, !mealTime.isEmpty {
+            payload["meal_time"] = mealTime
+        }
+        return await mutate(payload)
+    }
+
+    @discardableResult
+    func deleteMeal(_ meal: WeekMeal) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        return await mutate([
+            "action": "delete_meal",
+            "meal_id": meal.id,
+        ])
+    }
+
+    private func mutate(_ payload: [String: Any]) async -> Bool {
+        do {
+            try await writePlan(payload)
+            return true
+        } catch APIClientError.offline {
+            isOffline = true
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        } catch {
+            if api.isOffline || !networkMonitor.isOnline {
+                isOffline = true
+                errorMessage = localizedSaveError(error)
+                return false
+            }
+            try? await Task.sleep(nanoseconds: 400_000_000)
+            do {
+                try await writePlan(payload)
+                return true
+            } catch APIClientError.offline {
+                isOffline = true
+                errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+                return false
+            } catch {
+                isOffline = api.isOffline || !networkMonitor.isOnline
+                errorMessage = localizedSaveError(error)
+                return false
+            }
+        }
+    }
+
+    private func writePlan(_ payload: [String: Any]) async throws {
+        try await api.mutatePlan(payload)
+        await loadWeek(silent: true)
+    }
+
+    private func localizedLoadError(_ error: Error) -> String {
+        if case APIClientError.unauthenticated = error {
+            return L10n.t("error.unauthenticated", language: sessionStore.language)
+        }
+        return L10n.t("error.load_week", language: sessionStore.language)
+    }
+
+    private func localizedSaveError(_ error: Error) -> String {
+        if case APIClientError.unauthenticated = error {
+            return L10n.t("error.unauthenticated", language: sessionStore.language)
+        }
+        return L10n.t("error.save_failed", language: sessionStore.language)
+    }
+
+    private func apply(_ week: WeekResponse) {
+        weekPlanId = week.weekPlanId
+        weekStart = week.weekStart
+        role = week.role
+        tasks = week.tasks
+        meals = week.meals
+        notes = week.notes
+        if selectedDate.isEmpty || !WeekCalendar.datesInWeek(starting: weekStart).contains(selectedDate) {
+            selectedDate = WeekCalendar.datesInWeek(starting: weekStart).contains(WeekCalendar.todayString())
+                ? WeekCalendar.todayString()
+                : weekStart
+        }
+    }
+
+    private func startNetworkObserver() {
+        if networkObserverId == nil {
+            networkObserverId = networkMonitor.addObserver { [weak self] online in
+                Task { @MainActor in
+                    self?.isOffline = !online
+                }
+            }
+        }
+        isOffline = api.isOffline || !networkMonitor.isOnline
+    }
+
+    private func startPolling() {
+        pollTask?.cancel()
+        pollTask = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(nanoseconds: 4_000_000_000)
+                guard !Task.isCancelled else { return }
+                await self?.loadWeek(silent: true)
+            }
+        }
+    }
+
+    private func slotOrder(_ slot: MealSlot) -> Int {
+        switch slot {
+        case .breakfast: return 0
+        case .lunch: return 1
+        case .dinner: return 2
+        }
+    }
+}

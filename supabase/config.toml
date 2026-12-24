@@ -1,0 +1,28 @@
+project_id = "helper-calendar"
+
+[api]
+enabled = true
+
+[db]
+major_version = 15
+
+[functions.create-household]
+verify_jwt = false
+
+[functions.join-household]
+verify_jwt = false
+
+[functions.get-week]
+verify_jwt = false
+
+[functions.mutate-plan]
+verify_jwt = false
+
+[functions.rotate-helper-code]
+verify_jwt = false
+
+[functions.translate-text]
+verify_jwt = false
+
+[functions.logout]
+verify_jwt = false
