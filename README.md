@@ -4,6 +4,7 @@ Household week planner for family members and a helper.
 
 - Family joins with the household PIN and plans daily todos and 2–3 meals.
 - Helper joins with a 6-digit invite code, checks off tasks, marks meals cooked, and leaves notes.
+- Family can record monthly helper salary in HKD and upload receipt photos.
 - Data lives in Supabase. iPhone uses SwiftUI. Android uses Jetpack Compose.
 
 ## Prerequisites
@@ -56,6 +57,15 @@ verify_jwt = false
 verify_jwt = false
 
 [functions.logout]
+verify_jwt = false
+
+[functions.get-salary]
+verify_jwt = false
+
+[functions.mutate-salary]
+verify_jwt = false
+
+[functions.upload-salary-receipt]
 verify_jwt = false
 ```
 

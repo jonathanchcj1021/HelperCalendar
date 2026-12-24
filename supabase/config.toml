@@ -26,3 +26,12 @@ verify_jwt = false
 
 [functions.logout]
 verify_jwt = false
+
+[functions.get-salary]
+verify_jwt = false
+
+[functions.mutate-salary]
+verify_jwt = false
+
+[functions.upload-salary-receipt]
+verify_jwt = false

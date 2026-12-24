@@ -307,6 +307,38 @@ struct RotateHelperCodeResponse: Codable {
     }
 }
 
+struct SalaryReceipt: Codable, Identifiable, Equatable {
+    let id: String
+    let url: String
+    let contentType: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, url
+        case contentType = "content_type"
+    }
+}
+
+struct SalaryPayment: Codable, Identifiable, Equatable {
+    let id: String
+    let payMonth: String
+    let amountHkd: String
+    let paidOn: String
+    let note: String
+    let receipts: [SalaryReceipt]
+
+    enum CodingKeys: String, CodingKey {
+        case id, note, receipts
+        case payMonth = "pay_month"
+        case amountHkd = "amount_hkd"
+        case paidOn = "paid_on"
+    }
+}
+
+struct SalaryYearResponse: Codable, Equatable {
+    let year: Int
+    let payments: [SalaryPayment]
+}
+
 struct APIErrorBody: Codable {
     let code: String
     let message: String

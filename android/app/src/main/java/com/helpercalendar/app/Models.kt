@@ -125,6 +125,29 @@ data class RotateHelperCodeResponse(
 )
 
 @Serializable
+data class SalaryReceipt(
+    val id: String,
+    val url: String,
+    @SerialName("content_type") val contentType: String,
+)
+
+@Serializable
+data class SalaryPayment(
+    val id: String,
+    @SerialName("pay_month") val payMonth: String,
+    @SerialName("amount_hkd") val amountHkd: String,
+    @SerialName("paid_on") val paidOn: String,
+    val note: String = "",
+    val receipts: List<SalaryReceipt> = emptyList(),
+)
+
+@Serializable
+data class SalaryYearResponse(
+    val year: Int,
+    val payments: List<SalaryPayment> = emptyList(),
+)
+
+@Serializable
 data class ApiErrorBody(
     val code: String,
     val message: String,
