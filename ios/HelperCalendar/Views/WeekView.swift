@@ -12,7 +12,10 @@ struct WeekView: View {
     @State private var noteText = ""
     @State private var draggingId: String?
     @State private var dragOffset: CGFloat = 0
+    @State private var dragFromIndex = 0
+    @State private var dragIds: [String] = []
     @State private var rowHeights: [String: CGFloat] = [:]
+    private let rowSpacing: CGFloat = 10
 
     var body: some View {
         NavigationStack {
@@ -146,14 +149,19 @@ struct WeekView: View {
                     .font(AppTheme.bodyFont)
                     .foregroundStyle(AppTheme.muted)
             }
-            ForEach(viewModel.selectedMeals) { meal in
+            ForEach(Array(viewModel.selectedMeals.enumerated()), id: \.element.id) { index, meal in
                 mealCard(meal)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .modifier(RowReorderModifier(
                         itemId: meal.id,
                         draggingId: draggingId,
-                        dragOffset: dragOffset,
+                        offset: rowOffset(itemId: meal.id, index: index, ids: viewModel.selectedMeals.map(\.id)),
                         onHeight: { rowHeights[meal.id] = $0 }
+                    ))
+                    .highPriorityGesture(cardDragGesture(
+                        itemId: meal.id,
+                        ids: viewModel.selectedMeals.map(\.id),
+                        isMeal: true
                     ))
             }
             if viewModel.canEditPlan {
@@ -171,11 +179,7 @@ struct WeekView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 if viewModel.canEditPlan {
-                    dragHandle(
-                        itemId: meal.id,
-                        ids: viewModel.selectedMeals.map(\.id),
-                        isMeal: true
-                    )
+                    dragHandle
                 }
                 Text(slotLabel(meal.slot) + (meal.mealTime.map { " · \($0)" } ?? "") + (meal.cooked ? " · \(L10n.t("week.cooked", language: sessionStore.language))" : ""))
                     .font(AppTheme.captionFont)
@@ -239,14 +243,19 @@ struct WeekView: View {
                     .font(AppTheme.bodyFont)
                     .foregroundStyle(AppTheme.muted)
             }
-            ForEach(viewModel.selectedTasks) { task in
+            ForEach(Array(viewModel.selectedTasks.enumerated()), id: \.element.id) { index, task in
                 taskRow(task)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
                     .modifier(RowReorderModifier(
                         itemId: task.id,
                         draggingId: draggingId,
-                        dragOffset: dragOffset,
+                        offset: rowOffset(itemId: task.id, index: index, ids: viewModel.selectedTasks.map(\.id)),
                         onHeight: { rowHeights[task.id] = $0 }
+                    ))
+                    .highPriorityGesture(cardDragGesture(
+                        itemId: task.id,
+                        ids: viewModel.selectedTasks.map(\.id),
+                        isMeal: false
                     ))
             }
             if viewModel.canEditPlan {
@@ -292,11 +301,7 @@ struct WeekView: View {
                 }
                 .font(AppTheme.captionFont)
                 .disabled(!viewModel.canWrite)
-                dragHandle(
-                    itemId: task.id,
-                    ids: viewModel.selectedTasks.map(\.id),
-                    isMeal: false
-                )
+                dragHandle
             }
         }
         .padding(14)
@@ -358,51 +363,83 @@ struct WeekView: View {
         L10n.t("meal.\(slot.rawValue)", language: sessionStore.language)
     }
 
-    private func dragHandle(itemId: String, ids: [String], isMeal: Bool) -> some View {
+    private var dragHandle: some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: 16, weight: .bold))
             .foregroundStyle(AppTheme.muted)
             .accessibilityLabel(L10n.t("week.drag", language: sessionStore.language))
-            .contentShape(Rectangle())
-            .gesture(
-                DragGesture(minimumDistance: 2)
-                    .onChanged { value in
-                        guard viewModel.canWrite else { return }
-                        draggingId = itemId
-                        dragOffset = value.translation.height
+    }
+
+    private var dragTargetIndex: Int {
+        guard draggingId != nil, !dragIds.isEmpty else { return dragFromIndex }
+        let heights = dragIds.map { rowHeights[$0] ?? 72 }
+        return WeekViewModel.reorderDropIndex(
+            from: dragFromIndex,
+            dragOffset: dragOffset,
+            heights: heights,
+            spacing: rowSpacing
+        )
+    }
+
+    private func rowOffset(itemId: String, index: Int, ids: [String]) -> CGFloat {
+        guard draggingId != nil, ids == dragIds else { return 0 }
+        if itemId == draggingId { return dragOffset }
+        let draggedHeight = rowHeights[draggingId ?? ""] ?? 72
+        let target = dragTargetIndex
+        if dragFromIndex < target, index > dragFromIndex, index <= target {
+            return -(draggedHeight + rowSpacing)
+        }
+        if dragFromIndex > target, index < dragFromIndex, index >= target {
+            return draggedHeight + rowSpacing
+        }
+        return 0
+    }
+
+    private func cardDragGesture(itemId: String, ids: [String], isMeal: Bool) -> some Gesture {
+        DragGesture(minimumDistance: 8, coordinateSpace: .global)
+            .onChanged { value in
+                guard viewModel.canEditPlan, viewModel.canWrite else { return }
+                if draggingId == nil {
+                    draggingId = itemId
+                    dragFromIndex = ids.firstIndex(of: itemId) ?? 0
+                    dragIds = ids
+                }
+                guard draggingId == itemId else { return }
+                dragOffset = value.translation.height
+            }
+            .onEnded { value in
+                defer {
+                    draggingId = nil
+                    dragOffset = 0
+                    dragIds = []
+                }
+                guard viewModel.canWrite,
+                      draggingId == itemId,
+                      let from = ids.firstIndex(of: itemId) else { return }
+                let heights = ids.map { rowHeights[$0] ?? 72 }
+                let target = WeekViewModel.reorderDropIndex(
+                    from: from,
+                    dragOffset: value.translation.height,
+                    heights: heights,
+                    spacing: rowSpacing
+                )
+                guard target != from, ids.indices.contains(target) else { return }
+                let targetId = ids[target]
+                Task {
+                    if isMeal {
+                        await viewModel.reorderMeals(moving: itemId, onto: targetId)
+                    } else {
+                        await viewModel.reorderTasks(moving: itemId, onto: targetId)
                     }
-                    .onEnded { value in
-                        defer {
-                            draggingId = nil
-                            dragOffset = 0
-                        }
-                        guard viewModel.canWrite,
-                              let from = ids.firstIndex(of: itemId) else { return }
-                        let height = (rowHeights[itemId] ?? 72) + 10
-                        let target = WeekViewModel.reorderDropIndex(
-                            from: from,
-                            dragOffset: value.translation.height,
-                            itemHeight: height,
-                            itemCount: ids.count
-                        )
-                        guard target != from, ids.indices.contains(target) else { return }
-                        let targetId = ids[target]
-                        Task {
-                            if isMeal {
-                                await viewModel.reorderMeals(moving: itemId, onto: targetId)
-                            } else {
-                                await viewModel.reorderTasks(moving: itemId, onto: targetId)
-                            }
-                        }
-                    }
-            )
+                }
+            }
     }
 }
 
 private struct RowReorderModifier: ViewModifier {
     let itemId: String
     let draggingId: String?
-    let dragOffset: CGFloat
+    let offset: CGFloat
     let onHeight: (CGFloat) -> Void
 
     func body(content: Content) -> some View {
@@ -416,8 +453,9 @@ private struct RowReorderModifier: ViewModifier {
                         }
                 }
             )
-            .offset(y: draggingId == itemId ? dragOffset : 0)
+            .offset(y: offset)
             .zIndex(draggingId == itemId ? 1 : 0)
+            .animation(.spring(response: 0.28, dampingFraction: 0.86), value: offset)
     }
 }
 

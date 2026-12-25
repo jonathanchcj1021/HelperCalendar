@@ -23,6 +23,7 @@ final class WeekViewModel: ObservableObject {
     private var pollTask: Task<Void, Never>?
     private var networkObserverId: UUID?
     private var pendingTaskCompletions: [String: Bool] = [:]
+    private var pendingMealOrders: [String: [String]] = [:]
 
     nonisolated static func canEditPlan(role: UserRole) -> Bool {
         role == .employer
@@ -212,12 +213,14 @@ final class WeekViewModel: ObservableObject {
         }
         let currentIds = selectedMeals.map(\.id)
         guard let nextIds = Self.movedIds(currentIds, moving: sourceId, onto: targetId) else { return false }
+        pendingMealOrders[selectedDate] = nextIds
         applyMealOrder(nextIds)
         let saved = await mutate([
             "action": "reorder_meals",
             "date": selectedDate,
             "meal_ids": nextIds,
         ], reload: false)
+        pendingMealOrders[selectedDate] = nil
         if !saved {
             await loadWeek(silent: true)
         }
@@ -402,7 +405,7 @@ final class WeekViewModel: ObservableObject {
             }
             return task
         }
-        meals = week.meals
+        meals = Self.overlayPendingMealOrder(week.meals, pending: pendingMealOrders)
         notes = week.notes
         if let code = week.householdCode, !code.isEmpty {
             householdCode = code
@@ -482,6 +485,53 @@ final class WeekViewModel: ObservableObject {
         guard itemHeight > 0 else { return min(max(from, 0), itemCount - 1) }
         let delta = Int((dragOffset / itemHeight).rounded())
         return min(max(from + delta, 0), itemCount - 1)
+    }
+
+    nonisolated static func reorderDropIndex(from: Int, dragOffset: CGFloat, heights: [CGFloat], spacing: CGFloat) -> Int {
+        guard !heights.isEmpty else { return 0 }
+        let start = min(max(from, 0), heights.count - 1)
+        var target = start
+        if dragOffset > 0 {
+            var traveled: CGFloat = 0
+            var index = start
+            while index < heights.count - 1 {
+                let step = heights[index + 1] + spacing
+                if dragOffset > traveled + step / 2 {
+                    target = index + 1
+                    traveled += step
+                    index += 1
+                } else {
+                    break
+                }
+            }
+        } else if dragOffset < 0 {
+            var traveled: CGFloat = 0
+            var index = start
+            while index > 0 {
+                let step = heights[index - 1] + spacing
+                if -dragOffset > traveled + step / 2 {
+                    target = index - 1
+                    traveled += step
+                    index -= 1
+                } else {
+                    break
+                }
+            }
+        }
+        return target
+    }
+
+    nonisolated static func overlayPendingMealOrder(_ meals: [WeekMeal], pending: [String: [String]]) -> [WeekMeal] {
+        guard !pending.isEmpty else { return meals }
+        var next = meals
+        for (date, ids) in pending {
+            let lookup = Dictionary(uniqueKeysWithValues: next.filter { $0.date == date }.map { ($0.id, $0) })
+            let reordered = ids.enumerated().compactMap { index, id in
+                lookup[id]?.withSortOrder(index)
+            }
+            next = next.filter { $0.date != date } + reordered
+        }
+        return next
     }
 
     nonisolated static func movedIds(_ ids: [String], moving sourceId: String, onto targetId: String) -> [String]? {

@@ -11,6 +11,40 @@ fun reorderDropIndex(from: Int, dragOffsetPx: Float, itemHeightPx: Float, itemCo
     return (from + delta).coerceIn(0, itemCount - 1)
 }
 
+fun reorderDropIndex(from: Int, dragOffsetPx: Float, heightsPx: List<Float>, spacingPx: Float): Int {
+    if (heightsPx.isEmpty()) return 0
+    val start = from.coerceIn(0, heightsPx.lastIndex)
+    var target = start
+    if (dragOffsetPx > 0f) {
+        var traveled = 0f
+        var index = start
+        while (index < heightsPx.lastIndex) {
+            val step = heightsPx[index + 1] + spacingPx
+            if (dragOffsetPx > traveled + step / 2f) {
+                target = index + 1
+                traveled += step
+                index += 1
+            } else {
+                break
+            }
+        }
+    } else if (dragOffsetPx < 0f) {
+        var traveled = 0f
+        var index = start
+        while (index > 0) {
+            val step = heightsPx[index - 1] + spacingPx
+            if (-dragOffsetPx > traveled + step / 2f) {
+                target = index - 1
+                traveled += step
+                index -= 1
+            } else {
+                break
+            }
+        }
+    }
+    return target
+}
+
 fun movedIds(ids: List<String>, moving: String, onto: String): List<String>? {
     if (moving == onto) return null
     val from = ids.indexOf(moving)
@@ -57,6 +91,15 @@ fun List<WeekMeal>.withDayOrder(date: String, ids: List<String>): List<WeekMeal>
     val lookup = filter { it.date == date }.associateBy { it.id }
     val reordered = ids.mapIndexedNotNull { index, id -> lookup[id]?.copy(sortOrder = index) }
     return filter { it.date != date } + reordered
+}
+
+fun List<WeekMeal>.overlayPendingMealOrder(pending: Map<String, List<String>>): List<WeekMeal> {
+    if (pending.isEmpty()) return this
+    var next = this
+    pending.forEach { (date, ids) ->
+        next = next.withDayOrder(date, ids)
+    }
+    return next
 }
 
 private fun slotOrder(slot: MealSlot): Int = when (slot) {

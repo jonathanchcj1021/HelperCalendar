@@ -54,6 +54,25 @@ class WeekOrderingTest {
     }
 
     @Test
+    fun mealDragUsesNeighborHeights() {
+        assertEquals(0, reorderDropIndex(from = 0, dragOffsetPx = 40f, heightsPx = listOf(140f, 140f), spacingPx = 10f))
+        assertEquals(1, reorderDropIndex(from = 0, dragOffsetPx = 80f, heightsPx = listOf(140f, 140f), spacingPx = 10f))
+        assertEquals(0, reorderDropIndex(from = 0, dragOffsetPx = 90f, heightsPx = listOf(140f, 200f), spacingPx = 10f))
+        assertEquals(1, reorderDropIndex(from = 0, dragOffsetPx = 110f, heightsPx = listOf(140f, 200f), spacingPx = 10f))
+        assertEquals(0, reorderDropIndex(from = 1, dragOffsetPx = -80f, heightsPx = listOf(140f, 140f), spacingPx = 10f))
+    }
+
+    @Test
+    fun pendingMealOrderSurvivesReload() {
+        val loaded = listOf(
+            sampleMeal(id = "breakfast", slot = "breakfast", sortOrder = 1),
+            sampleMeal(id = "dinner", slot = "dinner", sortOrder = 0),
+        )
+        val pending = mapOf("2026-12-21" to listOf("breakfast", "dinner"))
+        assertEquals(listOf("breakfast", "dinner"), loaded.overlayPendingMealOrder(pending).sortedForDay().map { it.id })
+    }
+
+    @Test
     fun optimisticToggleFlipsCompletedImmediately() {
         val tasks = listOf(sampleTask(completed = false))
         val updated = tasks.withCompleted(id = "task-1", date = "2026-12-21", completed = true)
