@@ -13,7 +13,7 @@ android {
         applicationId = "com.helpercalendar.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 7
+        versionCode = 8
         versionName = "1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "SUPABASE_URL", "\"${System.getenv("SUPABASE_URL") ?: "https://wftymboymcenmrbqppyi.supabase.co"}\"")
