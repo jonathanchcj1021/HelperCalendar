@@ -21,6 +21,22 @@ class WeekOrderingTest {
     }
 
     @Test
+    fun mealDragPastHalfMeasuredRowMovesToNextItem() {
+        assertEquals(1, reorderDropIndex(from = 0, dragOffsetPx = 90f, itemHeightPx = 160f, itemCount = 2))
+    }
+
+    @Test
+    fun shortMealDragKeepsCurrentIndex() {
+        assertEquals(0, reorderDropIndex(from = 0, dragOffsetPx = 40f, itemHeightPx = 160f, itemCount = 2))
+    }
+
+    @Test
+    fun mealDragUsesMeasuredHeightInsteadOfFixedTaskHeight() {
+        assertEquals(0, reorderDropIndex(from = 0, dragOffsetPx = 70f, itemHeightPx = 160f, itemCount = 2))
+        assertEquals(1, reorderDropIndex(from = 0, dragOffsetPx = 70f, itemHeightPx = 72f, itemCount = 2))
+    }
+
+    @Test
     fun optimisticToggleFlipsCompletedImmediately() {
         val tasks = listOf(sampleTask(completed = false))
         val updated = tasks.withCompleted(id = "task-1", date = "2026-12-21", completed = true)

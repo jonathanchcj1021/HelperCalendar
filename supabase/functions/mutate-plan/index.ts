@@ -10,6 +10,7 @@ import {
   isTaskUpdate,
   isUuidList,
   mealPatchPath,
+  mealsDayPath,
   nextSortOrder,
   readRows,
   sameIdSet,
@@ -23,6 +24,7 @@ import {
   dateInWeek,
   isBoolean,
   isIsoDate,
+  mondayOf,
   isMealSlot,
   isRepeatDays,
   isRequiredText,
@@ -417,9 +419,17 @@ Deno.serve((req) =>
     if (payload.action === "reorder_meals") {
       if (!isIsoDate(payload.date)) return invalidRequest(correlationId, "date must be YYYY-MM-DD");
       if (!isUuidList(payload.meal_ids)) return invalidRequest(correlationId, "meal_ids must be a unique UUID list");
-      const mealsRes = await rest(
-        `meals?household_id=eq.${session.household_id}&meal_date=eq.${payload.date}&select=id`,
+      const weekStart = mondayOf(new Date(`${payload.date}T00:00:00Z`));
+      const plansRes = await rest(
+        `week_plans?household_id=eq.${session.household_id}&week_start=eq.${weekStart}&select=id`,
       );
+      const plans = await readRows<{ id: string }>(plansRes);
+      const plan = plans?.[0];
+      if (!plans || !plan || !isUuid(plan.id)) {
+        logJson(correlationId, "error", "reorder_meals_lookup_failed", { household_id: session.household_id });
+        return writeFailedResponse(correlationId, "Unable to reorder meals");
+      }
+      const mealsRes = await rest(mealsDayPath(plan.id, session.household_id, payload.date));
       const mealRows = await readRows<{ id: string }>(mealsRes);
       if (!mealRows) {
         logJson(correlationId, "error", "reorder_meals_lookup_failed", { household_id: session.household_id });

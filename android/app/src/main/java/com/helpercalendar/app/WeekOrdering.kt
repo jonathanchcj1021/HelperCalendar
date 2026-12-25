@@ -1,6 +1,15 @@
 package com.helpercalendar.app
 
+import kotlin.math.roundToInt
+
 fun taskCompletionKey(id: String, date: String): String = "$id|$date"
+
+fun reorderDropIndex(from: Int, dragOffsetPx: Float, itemHeightPx: Float, itemCount: Int): Int {
+    if (itemCount <= 0) return 0
+    if (itemHeightPx <= 0f) return from.coerceIn(0, itemCount - 1)
+    val delta = (dragOffsetPx / itemHeightPx).roundToInt()
+    return (from + delta).coerceIn(0, itemCount - 1)
+}
 
 fun movedIds(ids: List<String>, moving: String, onto: String): List<String>? {
     if (moving == onto) return null

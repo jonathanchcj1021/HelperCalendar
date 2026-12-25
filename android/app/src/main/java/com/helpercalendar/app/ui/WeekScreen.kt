@@ -37,6 +37,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,6 +45,7 @@ import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextDecoration
@@ -62,6 +64,7 @@ import com.helpercalendar.app.WeekViewModel
 import com.helpercalendar.app.displayDish
 import com.helpercalendar.app.displayNotes
 import com.helpercalendar.app.displayText
+import com.helpercalendar.app.reorderDropIndex
 import com.helpercalendar.app.sortedForDay
 import com.helpercalendar.app.ui.theme.AppTheme
 import kotlinx.coroutines.launch
@@ -95,6 +98,7 @@ fun WeekScreen(
     var showAddMeal by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<WeekTask?>(null) }
     var editingMeal by remember { mutableStateOf<WeekMeal?>(null) }
+    var reordering by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
     DisposableEffect(Unit) {
@@ -149,7 +153,7 @@ fun WeekScreen(
         Column(
             modifier = Modifier
                 .weight(1f)
-                .verticalScroll(rememberScrollState())
+                .verticalScroll(rememberScrollState(), enabled = !reordering)
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
@@ -169,6 +173,7 @@ fun WeekScreen(
                     enabled = canEdit && canWrite,
                     itemCount = selectedMeals.size,
                     index = index,
+                    onDraggingChanged = { reordering = it },
                     onMove = { from, to ->
                         viewModel.reorderMeals(selectedMeals[from].id, selectedMeals[to].id)
                     },
@@ -208,6 +213,7 @@ fun WeekScreen(
                     enabled = canEdit && canWrite,
                     itemCount = selectedTasks.size,
                     index = index,
+                    onDraggingChanged = { reordering = it },
                     onMove = { from, to ->
                         viewModel.reorderTasks(selectedTasks[from].id, selectedTasks[to].id)
                     },
@@ -533,12 +539,17 @@ private fun ReorderableRow(
     enabled: Boolean,
     itemCount: Int,
     index: Int,
+    onDraggingChanged: (Boolean) -> Unit,
     onMove: (Int, Int) -> Unit,
     content: @Composable (handle: @Composable () -> Unit) -> Unit,
 ) {
     var dragOffset by remember { mutableFloatStateOf(0f) }
     var dragging by remember { mutableStateOf(false) }
-    val itemHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
+    var rowHeightPx by remember { mutableFloatStateOf(0f) }
+    val spacingPx = with(LocalDensity.current) { 16.dp.toPx() }
+    val fallbackHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val itemHeightPx = if (rowHeightPx > 0f) rowHeightPx + spacingPx else fallbackHeightPx
+    val itemHeightState = rememberUpdatedState(itemHeightPx)
     val handle: @Composable () -> Unit = {
         if (enabled) {
             Icon(
@@ -550,21 +561,28 @@ private fun ReorderableRow(
                         onDragStart = {
                             dragging = true
                             dragOffset = 0f
+                            onDraggingChanged(true)
                         },
                         onDrag = { change, amount ->
                             change.consume()
                             dragOffset += amount.y
                         },
                         onDragEnd = {
-                            val delta = (dragOffset / itemHeightPx).roundToInt()
-                            val target = (index + delta).coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+                            val target = reorderDropIndex(
+                                from = index,
+                                dragOffsetPx = dragOffset,
+                                itemHeightPx = itemHeightState.value,
+                                itemCount = itemCount,
+                            )
                             if (target != index) onMove(index, target)
                             dragging = false
                             dragOffset = 0f
+                            onDraggingChanged(false)
                         },
                         onDragCancel = {
                             dragging = false
                             dragOffset = 0f
+                            onDraggingChanged(false)
                         },
                     )
                 },
@@ -572,9 +590,11 @@ private fun ReorderableRow(
         }
     }
     Box(
-        modifier = Modifier.offset {
-            IntOffset(0, if (dragging) dragOffset.roundToInt() else 0)
-        },
+        modifier = Modifier
+            .onGloballyPositioned { rowHeightPx = it.size.height.toFloat() }
+            .offset {
+                IntOffset(0, if (dragging) dragOffset.roundToInt() else 0)
+            },
     ) {
         content(handle)
     }

@@ -9,6 +9,9 @@ struct WeekView: View {
     @State private var editingTask: WeekTask?
     @State private var editingMeal: WeekMeal?
     @State private var noteText = ""
+    @State private var draggingId: String?
+    @State private var dragOffset: CGFloat = 0
+    @State private var rowHeights: [String: CGFloat] = [:]
 
     var body: some View {
         NavigationStack {
@@ -31,6 +34,7 @@ struct WeekView: View {
                     }
                     .padding(16)
                 }
+                .scrollDisabled(draggingId != nil)
             }
             .background(AppTheme.background)
             .navigationBarHidden(true)
@@ -136,12 +140,11 @@ struct WeekView: View {
             ForEach(viewModel.selectedMeals) { meal in
                 mealCard(meal)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .modifier(ReorderDropModifier(
-                        enabled: viewModel.canEditPlan && viewModel.canWrite,
+                    .modifier(RowReorderModifier(
                         itemId: meal.id,
-                        onDrop: { sourceId in
-                            Task { await viewModel.reorderMeals(moving: sourceId, onto: meal.id) }
-                        }
+                        draggingId: draggingId,
+                        dragOffset: dragOffset,
+                        onHeight: { rowHeights[meal.id] = $0 }
                     ))
             }
             if viewModel.canEditPlan {
@@ -159,7 +162,11 @@ struct WeekView: View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
                 if viewModel.canEditPlan {
-                    dragHandle
+                    dragHandle(
+                        itemId: meal.id,
+                        ids: viewModel.selectedMeals.map(\.id),
+                        isMeal: true
+                    )
                 }
                 Text(slotLabel(meal.slot) + (meal.mealTime.map { " · \($0)" } ?? "") + (meal.cooked ? " · \(L10n.t("week.cooked", language: sessionStore.language))" : ""))
                     .font(AppTheme.captionFont)
@@ -226,12 +233,11 @@ struct WeekView: View {
             ForEach(viewModel.selectedTasks) { task in
                 taskRow(task)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .modifier(ReorderDropModifier(
-                        enabled: viewModel.canEditPlan && viewModel.canWrite,
+                    .modifier(RowReorderModifier(
                         itemId: task.id,
-                        onDrop: { sourceId in
-                            Task { await viewModel.reorderTasks(moving: sourceId, onto: task.id) }
-                        }
+                        draggingId: draggingId,
+                        dragOffset: dragOffset,
+                        onHeight: { rowHeights[task.id] = $0 }
                     ))
             }
             if viewModel.canEditPlan {
@@ -277,7 +283,11 @@ struct WeekView: View {
                 }
                 .font(AppTheme.captionFont)
                 .disabled(!viewModel.canWrite)
-                dragHandle
+                dragHandle(
+                    itemId: task.id,
+                    ids: viewModel.selectedTasks.map(\.id),
+                    isMeal: false
+                )
             }
         }
         .padding(14)
@@ -339,31 +349,66 @@ struct WeekView: View {
         L10n.t("meal.\(slot.rawValue)", language: sessionStore.language)
     }
 
-    private var dragHandle: some View {
+    private func dragHandle(itemId: String, ids: [String], isMeal: Bool) -> some View {
         Image(systemName: "line.3.horizontal")
             .font(.system(size: 16, weight: .bold))
             .foregroundStyle(AppTheme.muted)
             .accessibilityLabel(L10n.t("week.drag", language: sessionStore.language))
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 2)
+                    .onChanged { value in
+                        guard viewModel.canWrite else { return }
+                        draggingId = itemId
+                        dragOffset = value.translation.height
+                    }
+                    .onEnded { value in
+                        defer {
+                            draggingId = nil
+                            dragOffset = 0
+                        }
+                        guard viewModel.canWrite,
+                              let from = ids.firstIndex(of: itemId) else { return }
+                        let height = (rowHeights[itemId] ?? 72) + 10
+                        let target = WeekViewModel.reorderDropIndex(
+                            from: from,
+                            dragOffset: value.translation.height,
+                            itemHeight: height,
+                            itemCount: ids.count
+                        )
+                        guard target != from, ids.indices.contains(target) else { return }
+                        let targetId = ids[target]
+                        Task {
+                            if isMeal {
+                                await viewModel.reorderMeals(moving: itemId, onto: targetId)
+                            } else {
+                                await viewModel.reorderTasks(moving: itemId, onto: targetId)
+                            }
+                        }
+                    }
+            )
     }
 }
 
-private struct ReorderDropModifier: ViewModifier {
-    let enabled: Bool
+private struct RowReorderModifier: ViewModifier {
     let itemId: String
-    let onDrop: (String) -> Void
+    let draggingId: String?
+    let dragOffset: CGFloat
+    let onHeight: (CGFloat) -> Void
 
     func body(content: Content) -> some View {
-        if enabled {
-            content
-                .draggable(itemId)
-                .dropDestination(for: String.self) { items, _ in
-                    guard let sourceId = items.first, sourceId != itemId else { return false }
-                    onDrop(sourceId)
-                    return true
+        content
+            .background(
+                GeometryReader { geo in
+                    Color.clear
+                        .onAppear { onHeight(geo.size.height) }
+                        .onChange(of: geo.size.height) { _, height in
+                            onHeight(height)
+                        }
                 }
-        } else {
-            content
-        }
+            )
+            .offset(y: draggingId == itemId ? dragOffset : 0)
+            .zIndex(draggingId == itemId ? 1 : 0)
     }
 }
 

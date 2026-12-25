@@ -176,7 +176,7 @@ final class WeekViewModel: ObservableObject {
             "action": "reorder_tasks",
             "date": selectedDate,
             "task_ids": nextIds,
-        ])
+        ], reload: false)
         if !saved {
             await loadWeek(silent: true)
         }
@@ -197,7 +197,7 @@ final class WeekViewModel: ObservableObject {
             "action": "reorder_meals",
             "date": selectedDate,
             "meal_ids": nextIds,
-        ])
+        ], reload: false)
         if !saved {
             await loadWeek(silent: true)
         }
@@ -301,11 +301,11 @@ final class WeekViewModel: ObservableObject {
         ])
     }
 
-    private func mutate(_ payload: [String: Any], blocksUI: Bool = true) async -> Bool {
+    private func mutate(_ payload: [String: Any], blocksUI: Bool = true, reload: Bool = true) async -> Bool {
         if blocksUI { isSaving = true }
         defer { if blocksUI { isSaving = false } }
         do {
-            try await writePlan(payload)
+            try await writePlan(payload, reload: reload)
             return true
         } catch APIClientError.offline {
             isOffline = true
@@ -319,7 +319,7 @@ final class WeekViewModel: ObservableObject {
             }
             try? await Task.sleep(nanoseconds: 400_000_000)
             do {
-                try await writePlan(payload)
+                try await writePlan(payload, reload: reload)
                 return true
             } catch APIClientError.offline {
                 isOffline = true
@@ -333,9 +333,11 @@ final class WeekViewModel: ObservableObject {
         }
     }
 
-    private func writePlan(_ payload: [String: Any]) async throws {
+    private func writePlan(_ payload: [String: Any], reload: Bool) async throws {
         try await api.mutatePlan(payload)
-        await loadWeek(silent: true)
+        if reload {
+            await loadWeek(silent: true)
+        }
     }
 
     private func localizedLoadError(_ error: Error) -> String {
@@ -436,6 +438,13 @@ final class WeekViewModel: ObservableObject {
 
     nonisolated static func taskCompletionKey(id: String, date: String) -> String {
         "\(id)|\(date)"
+    }
+
+    nonisolated static func reorderDropIndex(from: Int, dragOffset: CGFloat, itemHeight: CGFloat, itemCount: Int) -> Int {
+        guard itemCount > 0 else { return 0 }
+        guard itemHeight > 0 else { return min(max(from, 0), itemCount - 1) }
+        let delta = Int((dragOffset / itemHeight).rounded())
+        return min(max(from + delta, 0), itemCount - 1)
     }
 
     nonisolated static func movedIds(_ ids: [String], moving sourceId: String, onto targetId: String) -> [String]? {
