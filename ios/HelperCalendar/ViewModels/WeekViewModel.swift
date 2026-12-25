@@ -32,6 +32,26 @@ final class WeekViewModel: ObservableObject {
         existing?.slot ?? requested
     }
 
+    nonisolated static func pairCopyDates(sourceDates: [String], targetDates: [String]) -> [CopyMealPair]? {
+        let sources = Array(Set(sourceDates)).sorted()
+        let targets = Array(Set(targetDates)).sorted()
+        guard !sources.isEmpty, !targets.isEmpty else { return nil }
+        let sourceSet = Set(sources)
+        if targets.contains(where: { sourceSet.contains($0) }) { return nil }
+        if sources.count == 1 {
+            return targets.map { CopyMealPair(source: sources[0], target: $0) }
+        }
+        guard sources.count == targets.count else { return nil }
+        return zip(sources, targets).map { CopyMealPair(source: $0.0, target: $0.1) }
+    }
+
+    func meals(on date: String) -> [WeekMeal] {
+        meals.filter { $0.date == date }.sorted { lhs, rhs in
+            if lhs.sortOrder != rhs.sortOrder { return lhs.sortOrder < rhs.sortOrder }
+            return lhs.id < rhs.id
+        }
+    }
+
     var canEditPlan: Bool {
         Self.canEditPlan(role: role)
     }
@@ -286,6 +306,23 @@ final class WeekViewModel: ObservableObject {
             payload["id"] = existing.id
         }
         return await mutate(payload)
+    }
+
+    @discardableResult
+    func copyMeals(sourceDates: [String], targetDates: [String]) async -> Bool {
+        guard canEditPlan else { return false }
+        guard canWrite else {
+            errorMessage = L10n.t("error.offline_write", language: sessionStore.language)
+            return false
+        }
+        guard Self.pairCopyDates(sourceDates: sourceDates, targetDates: targetDates) != nil else { return false }
+        return await mutate([
+            "action": "copy_meals",
+            "week_plan_id": weekPlanId,
+            "source_dates": sourceDates.sorted(),
+            "target_dates": targetDates.sorted(),
+            "replace_existing": true,
+        ])
     }
 
     @discardableResult

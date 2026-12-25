@@ -34,6 +34,14 @@
     <string name="error_load_salary">未能載入人工紀錄。</string>
     <string name="week_title">本週計劃</string>
     <string name="week_meals">餐單</string>
+    <string name="week_overview">本週總覽</string>
+    <string name="week_close">關閉</string>
+    <string name="week_copy_meals">複製餐單</string>
+    <string name="week_copy_source">來源日子</string>
+    <string name="week_copy_target">目標日子</string>
+    <string name="week_copy_replace_hint">目標日已有餐單會被覆蓋。</string>
+    <string name="week_copy_confirm">確認複製</string>
+    <string name="week_copy_invalid">來源同目標日子未能配對。</string>
     <string name="week_tasks">待辦</string>
     <string name="week_notes">備註</string>
     <string name="week_add_meal">新增餐單</string>

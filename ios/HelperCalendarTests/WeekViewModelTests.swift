@@ -7,6 +7,21 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertTrue(WeekViewModel.canEditPlan(role: .employer))
     }
 
+    func testOneSourceDayCopiesOntoEveryTargetDay() {
+        XCTAssertEqual(
+            WeekViewModel.pairCopyDates(sourceDates: ["2026-12-21"], targetDates: ["2026-12-23", "2026-12-24"]),
+            [
+                CopyMealPair(source: "2026-12-21", target: "2026-12-23"),
+                CopyMealPair(source: "2026-12-21", target: "2026-12-24"),
+            ]
+        )
+    }
+
+    func testCopyPairingRejectsOverlappingDates() {
+        XCTAssertNil(WeekViewModel.pairCopyDates(sourceDates: ["2026-12-21"], targetDates: ["2026-12-21"]))
+        XCTAssertNil(WeekViewModel.pairCopyDates(sourceDates: ["2026-12-21", "2026-12-22"], targetDates: ["2026-12-24"]))
+    }
+
     func testMealDragUsesMeasuredRowHeight() {
         XCTAssertEqual(WeekViewModel.reorderDropIndex(from: 0, dragOffset: 90, itemHeight: 160, itemCount: 2), 1)
         XCTAssertEqual(WeekViewModel.reorderDropIndex(from: 0, dragOffset: 40, itemHeight: 160, itemCount: 2), 0)
@@ -296,6 +311,45 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertEqual(api.lastPayload?["date"] as? String, "2026-12-21")
         XCTAssertEqual(api.lastPayload?["meal_ids"] as? [String], ["meal-breakfast", "meal-dinner"])
         XCTAssertEqual(viewModel.selectedMeals.map(\.id), ["meal-breakfast", "meal-dinner"])
+    }
+
+    @MainActor
+    func testEmployerCopyMealsSendsCopyPayload() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithOrderedMeals()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithOrderedMeals()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        let copied = await viewModel.copyMeals(
+            sourceDates: ["2026-12-21"],
+            targetDates: ["2026-12-23", "2026-12-24"]
+        )
+        XCTAssertTrue(copied)
+        XCTAssertEqual(api.lastPayload?["action"] as? String, "copy_meals")
+        XCTAssertEqual(api.lastPayload?["week_plan_id"] as? String, "plan-1")
+        XCTAssertEqual(api.lastPayload?["source_dates"] as? [String], ["2026-12-21"])
+        XCTAssertEqual(api.lastPayload?["target_dates"] as? [String], ["2026-12-23", "2026-12-24"])
+        XCTAssertEqual(api.lastPayload?["replace_existing"] as? Bool, true)
+    }
+
+    @MainActor
+    func testHelperCannotCopyMeals() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeek(role: .helper)
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeek(role: .helper)),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+
+        let copied = await viewModel.copyMeals(sourceDates: ["2026-12-21"], targetDates: ["2026-12-23"])
+        XCTAssertFalse(copied)
+        XCTAssertNil(api.lastPayload)
     }
 
     @MainActor

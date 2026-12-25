@@ -96,6 +96,7 @@ fun WeekScreen(
     var noteText by remember { mutableStateOf("") }
     var showAddTask by remember { mutableStateOf(false) }
     var showAddMeal by remember { mutableStateOf(false) }
+    var showMealsOverview by remember { mutableStateOf(false) }
     var editingTask by remember { mutableStateOf<WeekTask?>(null) }
     var editingMeal by remember { mutableStateOf<WeekMeal?>(null) }
     var reordering by remember { mutableStateOf(false) }
@@ -159,6 +160,9 @@ fun WeekScreen(
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("week_meals"), style = AppTheme.heading.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
+                TextButton(onClick = { showMealsOverview = true }) {
+                    Text(t("week_overview"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                }
                 if (canEdit) {
                     TextButton(onClick = { showAddMeal = true }, enabled = canSave) {
                         Text(t("week_add_meal"), style = AppTheme.caption.copy(color = AppTheme.accent))
@@ -325,6 +329,17 @@ fun WeekScreen(
                     }
                 }
             },
+        )
+    }
+
+    if (showMealsOverview) {
+        WeekMealsOverviewDialog(
+            viewModel = viewModel,
+            language = language,
+            canEdit = canEdit,
+            canWrite = canSave,
+            t = t,
+            onDismiss = { showMealsOverview = false },
         )
     }
 

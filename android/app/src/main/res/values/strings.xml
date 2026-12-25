@@ -34,6 +34,14 @@
     <string name="error_load_salary">Unable to load salary records.</string>
     <string name="week_title">This week</string>
     <string name="week_meals">Meals</string>
+    <string name="week_overview">Week overview</string>
+    <string name="week_close">Close</string>
+    <string name="week_copy_meals">Copy meals</string>
+    <string name="week_copy_source">Source days</string>
+    <string name="week_copy_target">Target days</string>
+    <string name="week_copy_replace_hint">Existing meals on the target days will be replaced.</string>
+    <string name="week_copy_confirm">Confirm copy</string>
+    <string name="week_copy_invalid">Those source and target days cannot be paired.</string>
     <string name="week_tasks">To-do</string>
     <string name="week_notes">Notes</string>
     <string name="week_add_meal">Add meal</string>

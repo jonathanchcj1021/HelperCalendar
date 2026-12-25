@@ -30,6 +30,14 @@
 "error.load_salary" = "Unable to load salary records.";
 "week.title" = "This week";
 "week.meals" = "Meals";
+"week.overview" = "Week overview";
+"week.close" = "Close";
+"week.copy_meals" = "Copy meals";
+"week.copy_source" = "Source days";
+"week.copy_target" = "Target days";
+"week.copy_replace_hint" = "Existing meals on the target days will be replaced.";
+"week.copy_confirm" = "Confirm copy";
+"week.copy_invalid" = "Those source and target days cannot be paired.";
 "week.tasks" = "To-do";
 "week.notes" = "Notes";
 "week.add_meal" = "Add meal";
