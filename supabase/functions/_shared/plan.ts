@@ -27,6 +27,10 @@ export function mealsWeekPath(weekPlanId: string, householdId: string, weekStart
   return `meals?week_plan_id=eq.${weekPlanId}&household_id=eq.${householdId}&meal_date=gte.${weekStart}&meal_date=lte.${weekEnd}&select=*`;
 }
 
+export function mealsDayPath(weekPlanId: string, householdId: string, mealDate: string): string {
+  return `meals?week_plan_id=eq.${weekPlanId}&household_id=eq.${householdId}&meal_date=eq.${mealDate}&select=id`;
+}
+
 export function mealsInWeek<T extends { meal_date?: string }>(meals: T[], weekStart: string): T[] {
   return meals.filter((meal) => typeof meal.meal_date === "string" && dateInWeek(meal.meal_date, weekStart));
 }

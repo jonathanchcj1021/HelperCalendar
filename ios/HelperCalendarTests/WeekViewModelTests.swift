@@ -7,6 +7,12 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertTrue(WeekViewModel.canEditPlan(role: .employer))
     }
 
+    func testMealDragUsesMeasuredRowHeight() {
+        XCTAssertEqual(WeekViewModel.reorderDropIndex(from: 0, dragOffset: 90, itemHeight: 160, itemCount: 2), 1)
+        XCTAssertEqual(WeekViewModel.reorderDropIndex(from: 0, dragOffset: 40, itemHeight: 160, itemCount: 2), 0)
+        XCTAssertEqual(WeekViewModel.reorderDropIndex(from: 0, dragOffset: 70, itemHeight: 72, itemCount: 2), 1)
+    }
+
     func testEditingMealKeepsOriginalSlot() {
         let meal = WeekMeal(
             id: "meal-1",
@@ -269,6 +275,27 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertEqual(api.lastPayload?["date"] as? String, "2026-12-21")
         XCTAssertEqual(api.lastPayload?["task_ids"] as? [String], ["task-2", "task-1"])
         XCTAssertEqual(viewModel.selectedTasks.map(\.id), ["task-2", "task-1"])
+    }
+
+    @MainActor
+    func testEmployerReorderMealsKeepsOrderAfterReload() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithOrderedMeals()
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithOrderedMeals()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+        XCTAssertEqual(viewModel.selectedMeals.map(\.id), ["meal-dinner", "meal-breakfast"])
+
+        let moved = await viewModel.reorderMeals(moving: "meal-breakfast", onto: "meal-dinner")
+        XCTAssertTrue(moved)
+        XCTAssertEqual(api.lastPayload?["action"] as? String, "reorder_meals")
+        XCTAssertEqual(api.lastPayload?["date"] as? String, "2026-12-21")
+        XCTAssertEqual(api.lastPayload?["meal_ids"] as? [String], ["meal-breakfast", "meal-dinner"])
+        XCTAssertEqual(viewModel.selectedMeals.map(\.id), ["meal-breakfast", "meal-dinner"])
     }
 
     @MainActor
@@ -577,6 +604,22 @@ private final class FakeWeekAPI: WeekAPIClient {
                     return task.withCompleted(completed)
                 },
                 meals: current.meals,
+                notes: current.notes
+            )
+            week = current
+        }
+        if payload["action"] as? String == "reorder_meals",
+           let ids = payload["meal_ids"] as? [String] {
+            let lookup = Dictionary(uniqueKeysWithValues: current.meals.map { ($0.id, $0) })
+            current = WeekResponse(
+                weekPlanId: current.weekPlanId,
+                weekStart: current.weekStart,
+                role: current.role,
+                householdCode: current.householdCode,
+                tasks: current.tasks,
+                meals: ids.enumerated().compactMap { index, id in
+                    lookup[id]?.withSortOrder(index)
+                } + current.meals.filter { !ids.contains($0.id) },
                 notes: current.notes
             )
             week = current

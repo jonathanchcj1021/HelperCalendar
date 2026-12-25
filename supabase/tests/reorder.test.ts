@@ -1,5 +1,5 @@
 import { assertEquals } from "https://deno.land/std@0.224.0/assert/mod.ts";
-import { helperMayMutate, isUuidList, nextSortOrder, sameIdSet, sortBySortOrder } from "../functions/_shared/plan.ts";
+import { helperMayMutate, isUuidList, mealsDayPath, nextSortOrder, sameIdSet, sortBySortOrder } from "../functions/_shared/plan.ts";
 
 const TASK_A = "770e8400-e29b-41d4-a716-446655440000";
 const TASK_B = "880e8400-e29b-41d4-a716-446655440000";
@@ -29,6 +29,13 @@ Deno.test("reorder ids must match the current day set", () => {
   assertEquals(sameIdSet([TASK_A, TASK_B], [TASK_B, TASK_A]), true);
   assertEquals(sameIdSet([TASK_A], [TASK_A, TASK_B]), false);
   assertEquals(sameIdSet([TASK_A, TASK_B], [TASK_A]), false);
+});
+
+Deno.test("meal reorder lookup stays scoped to week plan and date", () => {
+  assertEquals(
+    mealsDayPath("660e8400-e29b-41d4-a716-446655440000", "550e8400-e29b-41d4-a716-446655440000", "2026-12-25"),
+    "meals?week_plan_id=eq.660e8400-e29b-41d4-a716-446655440000&household_id=eq.550e8400-e29b-41d4-a716-446655440000&meal_date=eq.2026-12-25&select=id",
+  );
 });
 
 Deno.test("week rows sort by sort_order then id", () => {

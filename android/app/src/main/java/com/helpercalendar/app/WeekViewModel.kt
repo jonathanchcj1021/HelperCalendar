@@ -187,6 +187,7 @@ class WeekViewModel @JvmOverloads constructor(
                     put("date", _selectedDate.value)
                     put("task_ids", JsonArray(nextIds.map { JsonPrimitive(it) }))
                 },
+                reload = false,
             )
             if (!saved) loadWeek(silent = true)
         }
@@ -207,6 +208,7 @@ class WeekViewModel @JvmOverloads constructor(
                     put("date", _selectedDate.value)
                     put("meal_ids", JsonArray(nextIds.map { JsonPrimitive(it) }))
                 },
+                reload = false,
             )
             if (!saved) loadWeek(silent = true)
         }
@@ -323,10 +325,10 @@ class WeekViewModel @JvmOverloads constructor(
         )
     }
 
-    private suspend fun mutate(payload: JsonObject, blocksUi: Boolean = true): Boolean {
+    private suspend fun mutate(payload: JsonObject, blocksUi: Boolean = true, reload: Boolean = true): Boolean {
         if (blocksUi) _isSaving.value = true
         return try {
-            writePlan(payload)
+            writePlan(payload, reload)
             true
         } catch (_: ApiClientError.Offline) {
             _offline.value = true
@@ -340,7 +342,7 @@ class WeekViewModel @JvmOverloads constructor(
             }
             delay(400)
             try {
-                writePlan(payload)
+                writePlan(payload, reload)
                 true
             } catch (_: ApiClientError.Offline) {
                 _offline.value = true
@@ -356,9 +358,9 @@ class WeekViewModel @JvmOverloads constructor(
         }
     }
 
-    private suspend fun writePlan(payload: JsonObject) {
+    private suspend fun writePlan(payload: JsonObject, reload: Boolean) {
         withContext(Dispatchers.IO) { api.mutatePlan(payload) }
-        loadWeek(silent = true)
+        if (reload) loadWeek(silent = true)
     }
 
     private fun localizedLoadError(error: Exception): String {
