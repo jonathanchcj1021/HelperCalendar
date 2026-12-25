@@ -100,6 +100,13 @@ fun WeekScreen(
     var editingTask by remember { mutableStateOf<WeekTask?>(null) }
     var editingMeal by remember { mutableStateOf<WeekMeal?>(null) }
     var reordering by remember { mutableStateOf(false) }
+    var mealDragFrom by remember { mutableStateOf<Int?>(null) }
+    var mealDragOffset by remember { mutableFloatStateOf(0f) }
+    val mealRowHeights = remember { mutableStateListOf<Float>() }
+    var taskDragFrom by remember { mutableStateOf<Int?>(null) }
+    var taskDragOffset by remember { mutableFloatStateOf(0f) }
+    val taskRowHeights = remember { mutableStateListOf<Float>() }
+    val mealSpacingPx = with(LocalDensity.current) { 16.dp.toPx() }
     val scope = rememberCoroutineScope()
 
     DisposableEffect(Unit) {
@@ -177,18 +184,37 @@ fun WeekScreen(
                     enabled = canEdit && canWrite,
                     itemCount = selectedMeals.size,
                     index = index,
-                    onDraggingChanged = { reordering = it },
+                    draggingIndex = mealDragFrom,
+                    dragOffsetPx = mealDragOffset,
+                    heightsPx = mealRowHeights,
+                    spacingPx = mealSpacingPx,
+                    onHeight = { height ->
+                        while (mealRowHeights.size <= index) mealRowHeights.add(0f)
+                        mealRowHeights[index] = height
+                    },
+                    onDraggingChanged = { dragging ->
+                        reordering = dragging
+                        if (!dragging) {
+                            mealDragFrom = null
+                            mealDragOffset = 0f
+                        }
+                    },
+                    onDragStart = {
+                        mealDragFrom = index
+                        mealDragOffset = 0f
+                    },
+                    onDrag = { mealDragOffset += it },
                     onMove = { from, to ->
                         viewModel.reorderMeals(selectedMeals[from].id, selectedMeals[to].id)
                     },
-                ) { handle ->
+                ) {
                     MealCard(
                         meal = meal,
                         language = language,
                         canEdit = canEdit,
                         canWrite = canWrite,
                         t = t,
-                        dragHandle = handle,
+                        dragHandle = { DragHandleIcon() },
                         onEdit = { editingMeal = meal },
                         onToggle = {
                             haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -217,11 +243,30 @@ fun WeekScreen(
                     enabled = canEdit && canWrite,
                     itemCount = selectedTasks.size,
                     index = index,
-                    onDraggingChanged = { reordering = it },
+                    draggingIndex = taskDragFrom,
+                    dragOffsetPx = taskDragOffset,
+                    heightsPx = taskRowHeights,
+                    spacingPx = mealSpacingPx,
+                    onHeight = { height ->
+                        while (taskRowHeights.size <= index) taskRowHeights.add(0f)
+                        taskRowHeights[index] = height
+                    },
+                    onDraggingChanged = { dragging ->
+                        reordering = dragging
+                        if (!dragging) {
+                            taskDragFrom = null
+                            taskDragOffset = 0f
+                        }
+                    },
+                    onDragStart = {
+                        taskDragFrom = index
+                        taskDragOffset = 0f
+                    },
+                    onDrag = { taskDragOffset += it },
                     onMove = { from, to ->
                         viewModel.reorderTasks(selectedTasks[from].id, selectedTasks[to].id)
                     },
-                ) { handle ->
+                ) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -257,7 +302,7 @@ fun WeekScreen(
                             TextButton(onClick = { editingTask = task }, enabled = canWrite) {
                                 Text(t("week_edit"), style = AppTheme.caption.copy(color = AppTheme.accent))
                             }
-                            handle()
+                            DragHandleIcon()
                         }
                     }
                 }
@@ -550,68 +595,86 @@ private fun MealEditorDialog(
 }
 
 @Composable
+private fun DragHandleIcon() {
+    Icon(
+        imageVector = Icons.Filled.DragHandle,
+        contentDescription = AppServices.sessionStore.t("week_drag"),
+        tint = AppTheme.muted,
+    )
+}
+
+@Composable
 private fun ReorderableRow(
     enabled: Boolean,
     itemCount: Int,
     index: Int,
+    draggingIndex: Int?,
+    dragOffsetPx: Float,
+    heightsPx: List<Float>,
+    spacingPx: Float,
+    onHeight: (Float) -> Unit,
     onDraggingChanged: (Boolean) -> Unit,
+    onDragStart: () -> Unit,
+    onDrag: (Float) -> Unit,
     onMove: (Int, Int) -> Unit,
-    content: @Composable (handle: @Composable () -> Unit) -> Unit,
+    content: @Composable () -> Unit,
 ) {
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    var rowHeightPx by remember { mutableFloatStateOf(0f) }
-    val spacingPx = with(LocalDensity.current) { 16.dp.toPx() }
     val fallbackHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
-    val itemHeightPx = if (rowHeightPx > 0f) rowHeightPx + spacingPx else fallbackHeightPx
-    val itemHeightState = rememberUpdatedState(itemHeightPx)
-    val handle: @Composable () -> Unit = {
-        if (enabled) {
-            Icon(
-                imageVector = Icons.Filled.DragHandle,
-                contentDescription = AppServices.sessionStore.t("week_drag"),
-                tint = AppTheme.muted,
-                modifier = Modifier.pointerInput(index, itemCount, enabled) {
-                    detectDragGestures(
-                        onDragStart = {
-                            dragging = true
-                            dragOffset = 0f
-                            onDraggingChanged(true)
-                        },
-                        onDrag = { change, amount ->
-                            change.consume()
-                            dragOffset += amount.y
-                        },
-                        onDragEnd = {
-                            val target = reorderDropIndex(
-                                from = index,
-                                dragOffsetPx = dragOffset,
-                                itemHeightPx = itemHeightState.value,
-                                itemCount = itemCount,
-                            )
-                            if (target != index) onMove(index, target)
-                            dragging = false
-                            dragOffset = 0f
-                            onDraggingChanged(false)
-                        },
-                        onDragCancel = {
-                            dragging = false
-                            dragOffset = 0f
-                            onDraggingChanged(false)
-                        },
-                    )
-                },
-            )
-        }
+    val heights = List(itemCount) { itemIndex ->
+        heightsPx.getOrNull(itemIndex)?.takeIf { it > 0f } ?: fallbackHeightPx
     }
+    val target = draggingIndex?.let {
+        reorderDropIndex(from = it, dragOffsetPx = dragOffsetPx, heightsPx = heights, spacingPx = spacingPx)
+    }
+    val draggedHeight = draggingIndex?.let { heights.getOrNull(it) } ?: fallbackHeightPx
+    val shift = when {
+        draggingIndex == null || target == null || index == draggingIndex -> 0f
+        draggingIndex < target && index > draggingIndex && index <= target -> -(draggedHeight + spacingPx)
+        draggingIndex > target && index < draggingIndex && index >= target -> draggedHeight + spacingPx
+        else -> 0f
+    }
+    val offsetY = if (draggingIndex == index) dragOffsetPx else shift
+    var localOffset by remember { mutableFloatStateOf(0f) }
+    val heightsState = rememberUpdatedState(heights)
     Box(
         modifier = Modifier
-            .onGloballyPositioned { rowHeightPx = it.size.height.toFloat() }
-            .offset {
-                IntOffset(0, if (dragging) dragOffset.roundToInt() else 0)
-            },
+            .onGloballyPositioned { onHeight(it.size.height.toFloat()) }
+            .offset { IntOffset(0, offsetY.roundToInt()) }
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(index, itemCount, enabled) {
+                        detectDragGestures(
+                            onDragStart = {
+                                localOffset = 0f
+                                onDragStart()
+                                onDraggingChanged(true)
+                            },
+                            onDrag = { change, amount ->
+                                change.consume()
+                                localOffset += amount.y
+                                onDrag(amount.y)
+                            },
+                            onDragEnd = {
+                                val dropTarget = reorderDropIndex(
+                                    from = index,
+                                    dragOffsetPx = localOffset,
+                                    heightsPx = heightsState.value,
+                                    spacingPx = spacingPx,
+                                )
+                                if (dropTarget != index) onMove(index, dropTarget)
+                                onDraggingChanged(false)
+                            },
+                            onDragCancel = {
+                                onDraggingChanged(false)
+                            },
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            ),
     ) {
-        content(handle)
+        content()
     }
 }
 

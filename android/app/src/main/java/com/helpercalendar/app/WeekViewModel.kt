@@ -65,6 +65,7 @@ class WeekViewModel @JvmOverloads constructor(
     private var pollJob: Job? = null
     private var networkObserverId: UUID? = null
     private val pendingTaskCompletions = mutableMapOf<String, Boolean>()
+    private val pendingMealOrders = mutableMapOf<String, List<String>>()
 
     val canEditPlan: Boolean
         get() = canEditPlan(_role.value)
@@ -203,6 +204,7 @@ class WeekViewModel @JvmOverloads constructor(
             return
         }
         val nextIds = movedIds(selectedMeals.map { it.id }, moving, onto) ?: return
+        pendingMealOrders[_selectedDate.value] = nextIds
         _meals.value = _meals.value.withDayOrder(_selectedDate.value, nextIds)
         viewModelScope.launch {
             val saved = mutate(
@@ -213,6 +215,7 @@ class WeekViewModel @JvmOverloads constructor(
                 },
                 reload = false,
             )
+            pendingMealOrders.remove(_selectedDate.value)
             if (!saved) loadWeek(silent = true)
         }
     }
@@ -405,7 +408,7 @@ class WeekViewModel @JvmOverloads constructor(
         _weekStart.value = week.weekStart
         _role.value = week.userRole
         _tasks.value = week.tasks.overlayPending(pendingTaskCompletions)
-        _meals.value = week.meals
+        _meals.value = week.meals.overlayPendingMealOrder(pendingMealOrders)
         _notes.value = week.notes
         week.householdCode?.takeIf { it.isNotBlank() }?.let { code ->
             _householdCode.value = code

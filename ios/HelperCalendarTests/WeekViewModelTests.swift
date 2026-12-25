@@ -28,6 +28,29 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertEqual(WeekViewModel.reorderDropIndex(from: 0, dragOffset: 70, itemHeight: 72, itemCount: 2), 1)
     }
 
+    func testMealDragUsesNeighborHeights() {
+        XCTAssertEqual(
+            WeekViewModel.reorderDropIndex(from: 0, dragOffset: 40, heights: [140, 140], spacing: 10),
+            0
+        )
+        XCTAssertEqual(
+            WeekViewModel.reorderDropIndex(from: 0, dragOffset: 80, heights: [140, 140], spacing: 10),
+            1
+        )
+        XCTAssertEqual(
+            WeekViewModel.reorderDropIndex(from: 0, dragOffset: 90, heights: [140, 200], spacing: 10),
+            0
+        )
+        XCTAssertEqual(
+            WeekViewModel.reorderDropIndex(from: 0, dragOffset: 110, heights: [140, 200], spacing: 10),
+            1
+        )
+        XCTAssertEqual(
+            WeekViewModel.reorderDropIndex(from: 1, dragOffset: -80, heights: [140, 140], spacing: 10),
+            0
+        )
+    }
+
     func testEditingMealKeepsOriginalSlot() {
         let meal = WeekMeal(
             id: "meal-1",
@@ -310,6 +333,28 @@ final class WeekViewModelTests: XCTestCase {
         XCTAssertEqual(api.lastPayload?["action"] as? String, "reorder_meals")
         XCTAssertEqual(api.lastPayload?["date"] as? String, "2026-12-21")
         XCTAssertEqual(api.lastPayload?["meal_ids"] as? [String], ["meal-breakfast", "meal-dinner"])
+        XCTAssertEqual(viewModel.selectedMeals.map(\.id), ["meal-breakfast", "meal-dinner"])
+    }
+
+    @MainActor
+    func testSilentReloadDoesNotRevertInFlightMealReorder() async {
+        let api = FakeWeekAPI()
+        api.week = sampleWeekWithOrderedMeals()
+        api.mutateDelayNanoseconds = 250_000_000
+        let viewModel = WeekViewModel(
+            api: api,
+            cache: FakeWeekCache(week: sampleWeekWithOrderedMeals()),
+            networkMonitor: FakeNetworkMonitor(isOnline: true)
+        )
+        await viewModel.loadWeek()
+        viewModel.selectDate("2026-12-21")
+
+        let reorder = Task { await viewModel.reorderMeals(moving: "meal-breakfast", onto: "meal-dinner") }
+        try? await Task.sleep(nanoseconds: 40_000_000)
+        await viewModel.loadWeek(silent: true)
+        XCTAssertEqual(viewModel.selectedMeals.map(\.id), ["meal-breakfast", "meal-dinner"])
+        let moved = await reorder.value
+        XCTAssertTrue(moved)
         XCTAssertEqual(viewModel.selectedMeals.map(\.id), ["meal-breakfast", "meal-dinner"])
     }
 
