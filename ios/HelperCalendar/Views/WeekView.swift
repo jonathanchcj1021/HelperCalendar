@@ -6,6 +6,7 @@ struct WeekView: View {
     @StateObject private var viewModel = WeekViewModel()
     @State private var showAddTask = false
     @State private var showAddMeal = false
+    @State private var showMealsOverview = false
     @State private var editingTask: WeekTask?
     @State private var editingMeal: WeekMeal?
     @State private var noteText = ""
@@ -52,6 +53,10 @@ struct WeekView: View {
             }
             .sheet(item: $editingMeal) { meal in
                 MealEditorSheet(viewModel: viewModel, meal: meal)
+                    .environmentObject(sessionStore)
+            }
+            .sheet(isPresented: $showMealsOverview) {
+                WeekMealsOverview(viewModel: viewModel)
                     .environmentObject(sessionStore)
             }
             .task {
@@ -124,6 +129,10 @@ struct WeekView: View {
                     .font(AppTheme.headingFont)
                     .foregroundStyle(AppTheme.accent)
                 Spacer()
+                Button(L10n.t("week.overview", language: sessionStore.language)) {
+                    showMealsOverview = true
+                }
+                .font(AppTheme.captionFont)
                 if viewModel.canEditPlan {
                     Button(L10n.t("week.add_meal", language: sessionStore.language)) {
                         showAddMeal = true

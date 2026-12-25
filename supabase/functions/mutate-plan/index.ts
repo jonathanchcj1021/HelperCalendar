@@ -18,6 +18,7 @@ import {
   TASK_COMPLETION_CONFLICT,
   upsertPath,
 } from "../_shared/plan.ts";
+import { isIsoDateList, pairCopyDates } from "../_shared/copy.ts";
 import { hashToken, isUuid } from "../_shared/session.ts";
 import { translatePair } from "../_shared/translate.ts";
 import {
@@ -52,6 +53,9 @@ type MutatePayload = {
   note_date?: string;
   task_ids?: unknown;
   meal_ids?: unknown;
+  source_dates?: unknown;
+  target_dates?: unknown;
+  replace_existing?: unknown;
 };
 
 type TaskOccurrence = {
@@ -474,6 +478,59 @@ Deno.serve((req) =>
       }
       logJson(correlationId, "info", "plan_mutated", { household_id: session.household_id, action: payload.action });
       return jsonResponse({ ok: true }, 200, correlationId);
+    }
+    if (payload.action === "copy_meals") {
+      if (!isUuid(payload.week_plan_id)) return invalidId(correlationId);
+      if (!isIsoDateList(payload.source_dates) || !isIsoDateList(payload.target_dates)) {
+        return invalidRequest(correlationId, "source_dates and target_dates must be unique YYYY-MM-DD lists");
+      }
+      if (typeof payload.replace_existing !== "boolean") {
+        return invalidRequest(correlationId, "replace_existing must be a boolean");
+      }
+      const pairs = pairCopyDates(payload.source_dates, payload.target_dates);
+      if (!pairs) {
+        return invalidRequest(correlationId, "source_dates and target_dates cannot be paired");
+      }
+      const planRes = await rest(householdWeekPlanPath(payload.week_plan_id, session.household_id));
+      const planRows = await readRows<WeekPlanRow>(planRes);
+      if (!planRows) {
+        logJson(correlationId, "error", "copy_meals_lookup_failed", { household_id: session.household_id });
+        return writeFailedResponse(correlationId, "Unable to copy meals");
+      }
+      const plan = planRows[0];
+      if (!plan) return notFound(correlationId);
+      const dates = [...payload.source_dates, ...payload.target_dates];
+      if (dates.some((date) => !dateInWeek(date, plan.week_start))) {
+        return invalidRequest(correlationId, "copy dates must be inside the week plan Monday-Sunday window");
+      }
+      const rpcRes = await rest("rpc/copy_week_meals", {
+        method: "POST",
+        body: JSON.stringify({
+          p_household_id: session.household_id,
+          p_week_plan_id: payload.week_plan_id,
+          p_pairs: pairs,
+          p_replace_existing: payload.replace_existing,
+        }),
+      });
+      if (!rpcRes.ok) {
+        const detail = await rpcRes.text();
+        if (detail.includes("SOURCE_EMPTY") || detail.includes("TARGET_HAS_MEALS") || detail.includes("INVALID_PAIRS") || detail.includes("DATE_OUTSIDE_WEEK")) {
+          return invalidRequest(correlationId, "Unable to copy meals with the selected dates");
+        }
+        logJson(correlationId, "error", "copy_meals_failed", { status: rpcRes.status, household_id: session.household_id });
+        return writeFailedResponse(correlationId, "Unable to copy meals");
+      }
+      const copiedCount = await rpcRes.json();
+      if (typeof copiedCount !== "number") {
+        logJson(correlationId, "error", "copy_meals_failed", { household_id: session.household_id });
+        return writeFailedResponse(correlationId, "Unable to copy meals");
+      }
+      logJson(correlationId, "info", "plan_mutated", {
+        household_id: session.household_id,
+        action: payload.action,
+        copied_count: copiedCount,
+      });
+      return jsonResponse({ ok: true, copied_count: copiedCount }, 200, correlationId);
     }
     return jsonResponse(errorBody("UNKNOWN_ACTION", "Unknown action", correlationId), 400, correlationId);
   })

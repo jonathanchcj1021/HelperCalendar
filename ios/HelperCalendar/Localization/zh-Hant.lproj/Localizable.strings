@@ -30,6 +30,14 @@
 "error.load_salary" = "未能載入人工紀錄。";
 "week.title" = "本週計劃";
 "week.meals" = "餐單";
+"week.overview" = "本週總覽";
+"week.close" = "關閉";
+"week.copy_meals" = "複製餐單";
+"week.copy_source" = "來源日子";
+"week.copy_target" = "目標日子";
+"week.copy_replace_hint" = "目標日已有餐單會被覆蓋。";
+"week.copy_confirm" = "確認複製";
+"week.copy_invalid" = "來源同目標日子未能配對。";
 "week.tasks" = "待辦";
 "week.notes" = "備註";
 "week.add_meal" = "新增餐單";

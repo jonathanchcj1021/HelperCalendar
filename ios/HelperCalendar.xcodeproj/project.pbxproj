@@ -19,6 +19,7 @@
 		7AE642E242C12D66434852E8 /* AuthViewModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 9EEFCCEEA1B518396B9FE231 /* AuthViewModel.swift */; };
 		8098D6BCF785737376B63B5B /* SettingsView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 28700EA161079F95CB513E07 /* SettingsView.swift */; };
 		8330682E0BBD39566966B3E5 /* WeekView.swift in Sources */ = {isa = PBXBuildFile; fileRef = 71C37E5076595B777EA3873C /* WeekView.swift */; };
+		B8D2F30415263748596A7B8C /* WeekMealsOverview.swift in Sources */ = {isa = PBXBuildFile; fileRef = A7C1E2F30415263748596A7B /* WeekMealsOverview.swift */; };
 		9EF3E60A2C241ECB6D79D8E7 /* SessionStore.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6A852C8549CFF510048D829B /* SessionStore.swift */; };
 		A4F5DAF13216E6EB72606955 /* Models.swift in Sources */ = {isa = PBXBuildFile; fileRef = A02B8A8090C7BDDE52B52B2E /* Models.swift */; };
 		B6D49BB34F918175A354C7A9 /* AppTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = D4B43A62E37F5024EE9920B6 /* AppTheme.swift */; };
@@ -50,6 +51,7 @@
 		6A852C8549CFF510048D829B /* SessionStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SessionStore.swift; sourceTree = "<group>"; };
 		6D0932F29A9A5E560D611B81 /* WeekViewModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekViewModel.swift; sourceTree = "<group>"; };
 		71C37E5076595B777EA3873C /* WeekView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekView.swift; sourceTree = "<group>"; };
+		A7C1E2F30415263748596A7B /* WeekMealsOverview.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekMealsOverview.swift; sourceTree = "<group>"; };
 		81791B3C1CCD92C4E679736F /* WeekCache.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeekCache.swift; sourceTree = "<group>"; };
 		85882BFB9EB0AFB27CB9AC4A /* HelperCalendarTests.xctest */ = {isa = PBXFileReference; includeInIndex = 0; lastKnownFileType = wrapper.cfbundle; path = HelperCalendarTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
 		9122BDE41D3D761EF7DC280D /* en */ = {isa = PBXFileReference; lastKnownFileType = text.plist.strings; name = en; path = en.lproj/Localizable.strings; sourceTree = "<group>"; };
@@ -155,6 +157,7 @@
 				B2C3D4E51F60718293A4B5C6 /* SalaryView.swift */,
 				28700EA161079F95CB513E07 /* SettingsView.swift */,
 				71C37E5076595B777EA3873C /* WeekView.swift */,
+				A7C1E2F30415263748596A7B /* WeekMealsOverview.swift */,
 			);
 			path = Views;
 			sourceTree = "<group>";
@@ -289,6 +292,7 @@
 				8098D6BCF785737376B63B5B /* SettingsView.swift in Sources */,
 				F2BF6E63F43E68C9670ECC6C /* WeekCache.swift in Sources */,
 				8330682E0BBD39566966B3E5 /* WeekView.swift in Sources */,
+				B8D2F30415263748596A7B8C /* WeekMealsOverview.swift in Sources */,
 				0286CF5FAFDE0C20E8DCE84E /* WeekViewModel.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
@@ -347,7 +351,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = HelperCalendar/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = HelperCalendar;
@@ -438,7 +442,7 @@
 			buildSettings = {
 				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
 				CODE_SIGN_IDENTITY = "iPhone Developer";
-				CURRENT_PROJECT_VERSION = 5;
+				CURRENT_PROJECT_VERSION = 6;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = HelperCalendar/Info.plist;
 				INFOPLIST_KEY_CFBundleDisplayName = HelperCalendar;

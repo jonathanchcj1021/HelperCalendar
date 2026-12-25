@@ -81,6 +81,9 @@ class WeekViewModel @JvmOverloads constructor(
     val selectedMeals: List<WeekMeal>
         get() = _meals.value.filter { it.date == _selectedDate.value }.sortedForDay()
 
+    fun mealsOn(date: String): List<WeekMeal> =
+        _meals.value.filter { it.date == date }.sortedForDay()
+
     val selectedNotes: List<WeekNote>
         get() = _notes.value.filter { it.noteDate == _selectedDate.value }
 
@@ -307,6 +310,24 @@ class WeekViewModel @JvmOverloads constructor(
                 put("notes_original", notes)
                 if (!mealTime.isNullOrBlank()) put("meal_time", mealTime)
                 if (existing != null) put("id", existing.id)
+            },
+        )
+    }
+
+    suspend fun copyMeals(sourceDates: List<String>, targetDates: List<String>): Boolean {
+        if (!canEditPlan) return false
+        if (!canWrite) {
+            _errorMessage.value = sessionStore.t("error_offline_write")
+            return false
+        }
+        if (pairCopyDates(sourceDates, targetDates) == null) return false
+        return mutate(
+            buildJsonObject {
+                put("action", "copy_meals")
+                put("week_plan_id", _weekPlanId.value)
+                put("source_dates", JsonArray(sourceDates.distinct().sorted().map { JsonPrimitive(it) }))
+                put("target_dates", JsonArray(targetDates.distinct().sorted().map { JsonPrimitive(it) }))
+                put("replace_existing", true)
             },
         )
     }

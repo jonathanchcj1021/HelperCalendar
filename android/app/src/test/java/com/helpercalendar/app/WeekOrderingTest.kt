@@ -21,6 +21,23 @@ class WeekOrderingTest {
     }
 
     @Test
+    fun oneSourceDayCopiesOntoEveryTargetDay() {
+        assertEquals(
+            listOf(
+                CopyMealPair("2026-12-21", "2026-12-23"),
+                CopyMealPair("2026-12-21", "2026-12-24"),
+            ),
+            pairCopyDates(listOf("2026-12-21"), listOf("2026-12-23", "2026-12-24")),
+        )
+    }
+
+    @Test
+    fun copyPairingRejectsOverlappingOrMismatchedDates() {
+        assertEquals(null, pairCopyDates(listOf("2026-12-21"), listOf("2026-12-21")))
+        assertEquals(null, pairCopyDates(listOf("2026-12-21", "2026-12-22"), listOf("2026-12-24")))
+    }
+
+    @Test
     fun mealDragPastHalfMeasuredRowMovesToNextItem() {
         assertEquals(1, reorderDropIndex(from = 0, dragOffsetPx = 90f, itemHeightPx = 160f, itemCount = 2))
     }

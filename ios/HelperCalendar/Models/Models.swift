@@ -3,6 +3,11 @@ import Foundation
 enum UserRole: String, Codable { case employer, helper }
 enum MealSlot: String, Codable { case breakfast, lunch, dinner }
 
+struct CopyMealPair: Equatable {
+    let source: String
+    let target: String
+}
+
 struct SessionState: Codable {
     let sessionToken: String
     let role: UserRole
