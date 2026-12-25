@@ -19,8 +19,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.unit.dp
 import com.helpercalendar.app.ApiClientError
 import com.helpercalendar.app.AppLanguage
@@ -42,6 +46,8 @@ fun SettingsScreen(
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    val clipboard = LocalClipboardManager.current
+    val householdLabel = session?.householdCode?.takeIf { it.isNotBlank() } ?: session?.householdId.orEmpty()
 
     Column(modifier = modifier.fillMaxSize().background(AppTheme.background)) {
         Text(
@@ -80,7 +86,12 @@ fun SettingsScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Text(t("auth_household_id"), style = AppTheme.heading)
-                Text(session?.householdId ?: "", style = AppTheme.caption)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(householdLabel, style = AppTheme.heading, modifier = Modifier.weight(1f))
+                    TextButton(onClick = { clipboard.setText(AnnotatedString(householdLabel)) }) {
+                        Text(t("common_copy"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                    }
+                }
                 Text(
                     if (session?.role == UserRole.HELPER) t("role_helper") else t("role_family"),
                     style = AppTheme.body,

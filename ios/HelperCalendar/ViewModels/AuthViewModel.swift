@@ -9,6 +9,7 @@ final class AuthViewModel: ObservableObject {
     @Published var errorMessage: String?
     @Published var createdHelperCode: String?
     @Published var createdHouseholdId: String?
+    @Published var createdHouseholdCode: String?
     @Published var pendingSession: SessionState?
 
     private let api: APIClient
@@ -29,10 +30,16 @@ final class AuthViewModel: ObservableObject {
         defer { isBusy = false }
         do {
             let response = try await api.createHousehold(pin: pin)
-            pendingSession = SessionState(sessionToken: response.sessionToken, role: response.role, householdId: response.householdId)
+            pendingSession = SessionState(
+                sessionToken: response.sessionToken,
+                role: response.role,
+                householdId: response.householdId,
+                householdCode: response.householdCode
+            )
             createdHelperCode = response.helperCode
             createdHouseholdId = response.householdId
-            sessionStore.lastHouseholdId = response.householdId
+            createdHouseholdCode = response.householdCode ?? response.householdId
+            sessionStore.lastHouseholdId = response.householdCode ?? response.householdId
             pin = ""
         } catch {
             errorMessage = localizedAuthError(error)
@@ -73,7 +80,14 @@ final class AuthViewModel: ObservableObject {
         defer { isBusy = false }
         do {
             let response = try await api.joinHousehold(mode: mode, secret: secret, householdId: trimmedId)
-            sessionStore.save(SessionState(sessionToken: response.sessionToken, role: response.role, householdId: response.householdId))
+            sessionStore.save(
+                SessionState(
+                    sessionToken: response.sessionToken,
+                    role: response.role,
+                    householdId: response.householdId,
+                    householdCode: response.householdCode
+                )
+            )
             pin = ""
             helperCode = ""
         } catch {

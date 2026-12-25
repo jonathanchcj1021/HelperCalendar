@@ -84,7 +84,10 @@ fun ProgressScreen(
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(date, style = AppTheme.heading.copy(color = AppTheme.header))
+                    Text(
+                        WeekCalendar.progressLabel(date, language),
+                        style = AppTheme.heading.copy(color = AppTheme.header),
+                    )
                     Text("${t("week_tasks")}: ${dayTasks.count { it.completed }}/${dayTasks.size}", style = AppTheme.body)
                     Text("${t("week_cooked")}: ${dayMeals.count { it.cooked }}/${dayMeals.size}", style = AppTheme.body)
                     dayNotes.forEach { note ->

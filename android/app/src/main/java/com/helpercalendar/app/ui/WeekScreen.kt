@@ -1,7 +1,10 @@
 package com.helpercalendar.app.ui
 
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -10,13 +13,17 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
+import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -25,6 +32,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,9 +40,16 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import kotlin.math.roundToInt
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.helpercalendar.app.AppLanguage
 import com.helpercalendar.app.AppServices
@@ -47,6 +62,7 @@ import com.helpercalendar.app.WeekViewModel
 import com.helpercalendar.app.displayDish
 import com.helpercalendar.app.displayNotes
 import com.helpercalendar.app.displayText
+import com.helpercalendar.app.sortedForDay
 import com.helpercalendar.app.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 
@@ -65,17 +81,14 @@ fun WeekScreen(
     val notes by viewModel.notes.collectAsState()
     val role by viewModel.role.collectAsState()
     val error by viewModel.errorMessage.collectAsState()
+    val saving by viewModel.isSaving.collectAsState()
     val canEdit = WeekViewModel.canEditPlan(role)
     val canWrite = !offline
+    val canSave = canWrite && !saving
+    val haptic = LocalHapticFeedback.current
     val weekDates = WeekCalendar.datesInWeek(weekStart)
-    val selectedTasks = tasks.filter { it.date == selectedDate }
-    val selectedMeals = meals.filter { it.date == selectedDate }.sortedBy {
-        when (it.slot) {
-            MealSlot.BREAKFAST -> 0
-            MealSlot.LUNCH -> 1
-            MealSlot.DINNER -> 2
-        }
-    }
+    val selectedTasks = tasks.filter { it.date == selectedDate }.sortedForDay()
+    val selectedMeals = meals.filter { it.date == selectedDate }.sortedForDay()
     val selectedNotes = notes.filter { it.noteDate == selectedDate }
     var noteText by remember { mutableStateOf("") }
     var showAddTask by remember { mutableStateOf(false) }
@@ -143,7 +156,7 @@ fun WeekScreen(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("week_meals"), style = AppTheme.heading.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
                 if (canEdit) {
-                    TextButton(onClick = { showAddMeal = true }, enabled = canWrite) {
+                    TextButton(onClick = { showAddMeal = true }, enabled = canSave) {
                         Text(t("week_add_meal"), style = AppTheme.caption.copy(color = AppTheme.accent))
                     }
                 }
@@ -151,22 +164,38 @@ fun WeekScreen(
             if (selectedMeals.isEmpty()) {
                 Text(t("week_no_meals"), style = AppTheme.body.copy(color = AppTheme.muted))
             }
-            selectedMeals.forEach { meal ->
-                MealCard(
-                    meal = meal,
-                    language = language,
-                    canEdit = canEdit,
-                    canWrite = canWrite,
-                    t = t,
-                    onEdit = { editingMeal = meal },
-                    onToggle = { viewModel.toggleMeal(meal) },
-                )
+            selectedMeals.forEachIndexed { index, meal ->
+                ReorderableRow(
+                    enabled = canEdit && canWrite,
+                    itemCount = selectedMeals.size,
+                    index = index,
+                    onMove = { from, to ->
+                        viewModel.reorderMeals(selectedMeals[from].id, selectedMeals[to].id)
+                    },
+                ) { handle ->
+                    MealCard(
+                        meal = meal,
+                        language = language,
+                        canEdit = canEdit,
+                        canWrite = canWrite,
+                        t = t,
+                        dragHandle = handle,
+                        onEdit = { editingMeal = meal },
+                        onToggle = {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            viewModel.toggleMeal(meal)
+                        },
+                    )
+                }
+            }
+            if (canEdit) {
+                PrimaryButton(t("week_add_meal"), enabled = canSave) { showAddMeal = true }
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("week_tasks"), style = AppTheme.heading.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
                 if (canEdit) {
-                    TextButton(onClick = { showAddTask = true }, enabled = canWrite) {
+                    TextButton(onClick = { showAddTask = true }, enabled = canSave) {
                         Text(t("week_add_task"), style = AppTheme.caption.copy(color = AppTheme.accent))
                     }
                 }
@@ -174,37 +203,57 @@ fun WeekScreen(
             if (selectedTasks.isEmpty()) {
                 Text(t("week_no_tasks"), style = AppTheme.body.copy(color = AppTheme.muted))
             }
-            selectedTasks.forEach { task ->
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .background(AppTheme.card, RoundedCornerShape(12.dp))
-                        .padding(14.dp),
-                    verticalAlignment = Alignment.Top,
-                ) {
-                    Checkbox(
-                        checked = task.completed,
-                        onCheckedChange = { if (canWrite) viewModel.toggleTask(task) },
-                        enabled = canWrite,
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            task.displayText(language),
-                            style = AppTheme.body.copy(
-                                color = if (task.completed) AppTheme.muted else AppTheme.text,
-                                textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
-                            ),
+            selectedTasks.forEachIndexed { index, task ->
+                ReorderableRow(
+                    enabled = canEdit && canWrite,
+                    itemCount = selectedTasks.size,
+                    index = index,
+                    onMove = { from, to ->
+                        viewModel.reorderTasks(selectedTasks[from].id, selectedTasks[to].id)
+                    },
+                ) { handle ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .background(AppTheme.card, RoundedCornerShape(12.dp))
+                            .padding(14.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        val checkScale by animateFloatAsState(if (task.completed) 1.08f else 1f, label = "task-check")
+                        Checkbox(
+                            checked = task.completed,
+                            onCheckedChange = {
+                                if (canWrite) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    viewModel.toggleTask(task)
+                                }
+                            },
+                            enabled = canWrite,
+                            modifier = Modifier.scale(checkScale),
                         )
-                        if (task.translationFailed) {
-                            Text(t("week_untranslated"), style = AppTheme.caption.copy(color = AppTheme.warning))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                task.displayText(language),
+                                style = AppTheme.body.copy(
+                                    color = if (task.completed) AppTheme.muted else AppTheme.text,
+                                    textDecoration = if (task.completed) TextDecoration.LineThrough else TextDecoration.None,
+                                ),
+                            )
+                            if (task.translationFailed) {
+                                Text(t("week_untranslated"), style = AppTheme.caption.copy(color = AppTheme.warning))
+                            }
                         }
-                    }
-                    if (canEdit) {
-                        TextButton(onClick = { editingTask = task }, enabled = canWrite) {
-                            Text(t("week_edit"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                        if (canEdit) {
+                            TextButton(onClick = { editingTask = task }, enabled = canWrite) {
+                                Text(t("week_edit"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                            }
+                            handle()
                         }
                     }
                 }
+            }
+            if (canEdit) {
+                PrimaryButton(t("week_add_task"), enabled = canSave) { showAddTask = true }
             }
 
             Text(t("week_notes"), style = AppTheme.heading.copy(color = AppTheme.accent))
@@ -229,9 +278,10 @@ fun WeekScreen(
                 textStyle = AppTheme.body,
                 placeholder = { Text(t("week_note_placeholder"), style = AppTheme.caption) },
             )
-            PrimaryButton(t("week_add_note"), enabled = canWrite) {
+            PrimaryButton(if (saving) t("week_saving") else t("week_add_note"), enabled = canSave) {
                 scope.launch {
                     if (viewModel.addNote(noteText)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         noteText = ""
                     }
                 }
@@ -246,7 +296,7 @@ fun WeekScreen(
         TaskEditorDialog(
             task = editingTask,
             selectedDate = selectedDate,
-            canWrite = canWrite,
+            canWrite = canSave,
             error = error,
             t = t,
             onDismiss = {
@@ -256,6 +306,7 @@ fun WeekScreen(
             onSave = { id, text, repeats, days ->
                 scope.launch {
                     if (viewModel.saveTask(id, text, repeats, days)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         showAddTask = false
                         editingTask = null
                     }
@@ -274,7 +325,7 @@ fun WeekScreen(
     if (showAddMeal || editingMeal != null) {
         MealEditorDialog(
             meal = editingMeal,
-            canWrite = canWrite,
+            canWrite = canSave,
             error = error,
             t = t,
             onDismiss = {
@@ -284,6 +335,7 @@ fun WeekScreen(
             onSave = { existing, slot, dish, mealNotes, mealTime ->
                 scope.launch {
                     if (viewModel.saveMeal(existing, slot, dish, mealNotes, mealTime)) {
+                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
                         showAddMeal = false
                         editingMeal = null
                     }
@@ -307,13 +359,18 @@ private fun MealCard(
     canEdit: Boolean,
     canWrite: Boolean,
     t: (String) -> String,
+    dragHandle: @Composable () -> Unit = {},
     onEdit: () -> Unit,
     onToggle: () -> Unit,
 ) {
+    val cardColor by animateColorAsState(
+        if (meal.cooked) AppTheme.cooked else AppTheme.card,
+        label = "meal-cooked",
+    )
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .background(if (meal.cooked) AppTheme.cooked else AppTheme.card, RoundedCornerShape(12.dp)),
+            .background(cardColor, RoundedCornerShape(12.dp)),
     ) {
         Box(
             modifier = Modifier
@@ -324,6 +381,9 @@ private fun MealCard(
         )
         Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                if (canEdit) {
+                    dragHandle()
+                }
                 val slot = t("meal_${meal.slot.wire}")
                 val time = meal.mealTime?.let { " · $it" } ?: ""
                 val cooked = if (meal.cooked) " · ${t("week_cooked")}" else ""
@@ -403,7 +463,7 @@ private fun TaskEditorDialog(
             TextButton(
                 onClick = { onSave(task?.id, text, repeats, days.toList()) },
                 enabled = text.trim().isNotEmpty() && canWrite,
-            ) { Text(t("common_save")) }
+            ) { Text(if (canWrite) t("common_save") else t("week_saving")) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
@@ -421,7 +481,7 @@ private fun MealEditorDialog(
     onSave: (WeekMeal?, MealSlot, String, String, String?) -> Unit,
     onDelete: (WeekMeal) -> Unit,
 ) {
-    var slot by remember { mutableStateOf(meal?.slot ?: MealSlot.LUNCH) }
+    var slot by remember { mutableStateOf(meal?.slot ?: MealSlot.DINNER) }
     var dish by remember { mutableStateOf(meal?.dishOriginal ?: "") }
     var notes by remember { mutableStateOf(meal?.notesOriginal ?: "") }
     var mealTime by remember { mutableStateOf(meal?.mealTime ?: "") }
@@ -460,12 +520,64 @@ private fun MealEditorDialog(
             TextButton(
                 onClick = { onSave(meal, slot, dish, notes, mealTime) },
                 enabled = dish.trim().isNotEmpty() && canWrite,
-            ) { Text(t("common_save")) }
+            ) { Text(if (canWrite) t("common_save") else t("week_saving")) }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
         },
     )
+}
+
+@Composable
+private fun ReorderableRow(
+    enabled: Boolean,
+    itemCount: Int,
+    index: Int,
+    onMove: (Int, Int) -> Unit,
+    content: @Composable (handle: @Composable () -> Unit) -> Unit,
+) {
+    var dragOffset by remember { mutableFloatStateOf(0f) }
+    var dragging by remember { mutableStateOf(false) }
+    val itemHeightPx = with(LocalDensity.current) { 72.dp.toPx() }
+    val handle: @Composable () -> Unit = {
+        if (enabled) {
+            Icon(
+                imageVector = Icons.Filled.DragHandle,
+                contentDescription = AppServices.sessionStore.t("week_drag"),
+                tint = AppTheme.muted,
+                modifier = Modifier.pointerInput(index, itemCount, enabled) {
+                    detectDragGestures(
+                        onDragStart = {
+                            dragging = true
+                            dragOffset = 0f
+                        },
+                        onDrag = { change, amount ->
+                            change.consume()
+                            dragOffset += amount.y
+                        },
+                        onDragEnd = {
+                            val delta = (dragOffset / itemHeightPx).roundToInt()
+                            val target = (index + delta).coerceIn(0, (itemCount - 1).coerceAtLeast(0))
+                            if (target != index) onMove(index, target)
+                            dragging = false
+                            dragOffset = 0f
+                        },
+                        onDragCancel = {
+                            dragging = false
+                            dragOffset = 0f
+                        },
+                    )
+                },
+            )
+        }
+    }
+    Box(
+        modifier = Modifier.offset {
+            IntOffset(0, if (dragging) dragOffset.roundToInt() else 0)
+        },
+    ) {
+        content(handle)
+    }
 }
 
 private fun weekdayLabel(index: Int, t: (String) -> String): String {

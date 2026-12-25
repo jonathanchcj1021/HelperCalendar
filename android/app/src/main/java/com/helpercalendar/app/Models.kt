@@ -39,6 +39,7 @@ data class SessionState(
     val sessionToken: String,
     val role: UserRole,
     val householdId: String,
+    val householdCode: String? = null,
 )
 
 @Serializable
@@ -53,6 +54,7 @@ data class WeekTask(
     @SerialName("repeats_weekly") val repeatsWeekly: Boolean? = null,
     @SerialName("repeat_days") val repeatDays: List<Boolean>? = null,
     @SerialName("task_date") val taskDate: String? = null,
+    @SerialName("sort_order") val sortOrder: Int = 0,
 )
 
 @Serializable
@@ -69,6 +71,7 @@ data class WeekMeal(
     @SerialName("meal_time") val mealTime: String? = null,
     val cooked: Boolean = false,
     @SerialName("translation_failed") val translationFailed: Boolean = false,
+    @SerialName("sort_order") val sortOrder: Int = 0,
 ) {
     val slot: MealSlot get() = MealSlot.fromWire(slotWire)
 }
@@ -90,6 +93,7 @@ data class WeekResponse(
     @SerialName("week_plan_id") val weekPlanId: String,
     @SerialName("week_start") val weekStart: String,
     val role: String,
+    @SerialName("household_code") val householdCode: String? = null,
     val tasks: List<WeekTask> = emptyList(),
     val meals: List<WeekMeal> = emptyList(),
     val notes: List<WeekNote> = emptyList(),
@@ -103,6 +107,7 @@ data class CreateHouseholdResponse(
     @SerialName("session_token") val sessionToken: String,
     val role: String,
     @SerialName("household_id") val householdId: String,
+    @SerialName("household_code") val householdCode: String? = null,
     @SerialName("helper_code") val helperCode: String,
 )
 
@@ -111,11 +116,35 @@ data class JoinHouseholdResponse(
     @SerialName("session_token") val sessionToken: String,
     val role: String,
     @SerialName("household_id") val householdId: String,
+    @SerialName("household_code") val householdCode: String? = null,
 )
 
 @Serializable
 data class RotateHelperCodeResponse(
     @SerialName("helper_code") val helperCode: String,
+)
+
+@Serializable
+data class SalaryReceipt(
+    val id: String,
+    val url: String,
+    @SerialName("content_type") val contentType: String,
+)
+
+@Serializable
+data class SalaryPayment(
+    val id: String,
+    @SerialName("pay_month") val payMonth: String,
+    @SerialName("amount_hkd") val amountHkd: String,
+    @SerialName("paid_on") val paidOn: String,
+    val note: String = "",
+    val receipts: List<SalaryReceipt> = emptyList(),
+)
+
+@Serializable
+data class SalaryYearResponse(
+    val year: Int,
+    val payments: List<SalaryPayment> = emptyList(),
 )
 
 @Serializable
@@ -151,6 +180,13 @@ object WeekCalendar {
     fun weekdayIndexMonday0(isoDate: String): Int {
         val date = runCatching { LocalDate.parse(isoDate, formatter) }.getOrNull() ?: return 0
         return date.dayOfWeek.value - 1
+    }
+
+    fun progressLabel(isoDate: String, language: AppLanguage): String {
+        val date = runCatching { LocalDate.parse(isoDate, formatter) }.getOrNull() ?: return isoDate
+        val locale = if (language == AppLanguage.ZH_HANT) Locale.forLanguageTag("zh-Hant") else Locale.ENGLISH
+        val pattern = if (language == AppLanguage.ZH_HANT) "EEEE M月d日" else "EEEE d MMM"
+        return date.format(DateTimeFormatter.ofPattern(pattern, locale))
     }
 }
 

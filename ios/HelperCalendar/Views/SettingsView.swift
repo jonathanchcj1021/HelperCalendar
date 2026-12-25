@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct SettingsView: View {
     @EnvironmentObject private var sessionStore: SessionStore
@@ -63,9 +64,16 @@ struct SettingsView: View {
         VStack(alignment: .leading, spacing: 8) {
             Text(L10n.t("auth.household_id", language: sessionStore.language))
                 .font(AppTheme.headingFont)
-            Text(sessionStore.session?.householdId ?? "")
+            HStack {
+                Text(sessionStore.session?.householdCode ?? sessionStore.session?.householdId ?? "")
+                    .font(AppTheme.headingFont)
+                    .textSelection(.enabled)
+                Spacer()
+                Button(L10n.t("common.copy", language: sessionStore.language)) {
+                    UIPasteboard.general.string = sessionStore.session?.householdCode ?? sessionStore.session?.householdId
+                }
                 .font(AppTheme.captionFont)
-                .textSelection(.enabled)
+            }
             Text(sessionStore.session?.role == .helper
                  ? L10n.t("role.helper", language: sessionStore.language)
                  : L10n.t("role.family", language: sessionStore.language))

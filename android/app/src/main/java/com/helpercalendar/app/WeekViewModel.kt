@@ -56,8 +56,15 @@ class WeekViewModel @JvmOverloads constructor(
     private val _isLoading = MutableStateFlow(false)
     val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
 
+    private val _isSaving = MutableStateFlow(false)
+    val isSaving: StateFlow<Boolean> = _isSaving.asStateFlow()
+
+    private val _householdCode = MutableStateFlow(sessionStore.session.value?.householdCode ?: "")
+    val householdCode: StateFlow<String> = _householdCode.asStateFlow()
+
     private var pollJob: Job? = null
     private var networkObserverId: UUID? = null
+    private val pendingTaskCompletions = mutableMapOf<String, Boolean>()
 
     val canEditPlan: Boolean
         get() = canEditPlan(_role.value)
@@ -69,10 +76,10 @@ class WeekViewModel @JvmOverloads constructor(
         get() = WeekCalendar.datesInWeek(_weekStart.value)
 
     val selectedTasks: List<WeekTask>
-        get() = _tasks.value.filter { it.date == _selectedDate.value }
+        get() = _tasks.value.filter { it.date == _selectedDate.value }.sortedForDay()
 
     val selectedMeals: List<WeekMeal>
-        get() = _meals.value.filter { it.date == _selectedDate.value }.sortedBy { slotOrder(it.slot) }
+        get() = _meals.value.filter { it.date == _selectedDate.value }.sortedForDay()
 
     val selectedNotes: List<WeekNote>
         get() = _notes.value.filter { it.noteDate == _selectedDate.value }
@@ -143,15 +150,65 @@ class WeekViewModel @JvmOverloads constructor(
             _errorMessage.value = sessionStore.t("error_offline_write")
             return
         }
+        val current = _tasks.value.firstOrNull { it.id == task.id && it.date == task.date } ?: return
+        val nextCompleted = !current.completed
+        val key = taskCompletionKey(current.id, current.date)
+        pendingTaskCompletions[key] = nextCompleted
+        _tasks.value = _tasks.value.withCompleted(current.id, current.date, nextCompleted)
         viewModelScope.launch {
-            mutate(
+            val saved = mutate(
                 buildJsonObject {
                     put("action", "toggle_task")
-                    put("task_id", task.id)
-                    put("date", task.date)
-                    put("completed", !task.completed)
+                    put("task_id", current.id)
+                    put("date", current.date)
+                    put("completed", nextCompleted)
+                },
+                blocksUi = false,
+            )
+            pendingTaskCompletions.remove(key)
+            if (!saved) {
+                _tasks.value = _tasks.value.withCompleted(current.id, current.date, current.completed)
+            }
+        }
+    }
+
+    fun reorderTasks(moving: String, onto: String) {
+        if (!canEditPlan) return
+        if (!canWrite) {
+            _errorMessage.value = sessionStore.t("error_offline_write")
+            return
+        }
+        val nextIds = movedIds(selectedTasks.map { it.id }, moving, onto) ?: return
+        _tasks.value = _tasks.value.withDayOrder(_selectedDate.value, nextIds)
+        viewModelScope.launch {
+            val saved = mutate(
+                buildJsonObject {
+                    put("action", "reorder_tasks")
+                    put("date", _selectedDate.value)
+                    put("task_ids", JsonArray(nextIds.map { JsonPrimitive(it) }))
                 },
             )
+            if (!saved) loadWeek(silent = true)
+        }
+    }
+
+    fun reorderMeals(moving: String, onto: String) {
+        if (!canEditPlan) return
+        if (!canWrite) {
+            _errorMessage.value = sessionStore.t("error_offline_write")
+            return
+        }
+        val nextIds = movedIds(selectedMeals.map { it.id }, moving, onto) ?: return
+        _meals.value = _meals.value.withDayOrder(_selectedDate.value, nextIds)
+        viewModelScope.launch {
+            val saved = mutate(
+                buildJsonObject {
+                    put("action", "reorder_meals")
+                    put("date", _selectedDate.value)
+                    put("meal_ids", JsonArray(nextIds.map { JsonPrimitive(it) }))
+                },
+            )
+            if (!saved) loadWeek(silent = true)
         }
     }
 
@@ -247,6 +304,7 @@ class WeekViewModel @JvmOverloads constructor(
                 put("dish_original", dish)
                 put("notes_original", notes)
                 if (!mealTime.isNullOrBlank()) put("meal_time", mealTime)
+                if (existing != null) put("id", existing.id)
             },
         )
     }
@@ -265,7 +323,8 @@ class WeekViewModel @JvmOverloads constructor(
         )
     }
 
-    private suspend fun mutate(payload: JsonObject): Boolean {
+    private suspend fun mutate(payload: JsonObject, blocksUi: Boolean = true): Boolean {
+        if (blocksUi) _isSaving.value = true
         return try {
             writePlan(payload)
             true
@@ -292,6 +351,8 @@ class WeekViewModel @JvmOverloads constructor(
                 _errorMessage.value = localizedSaveError(retryError)
                 false
             }
+        } finally {
+            if (blocksUi) _isSaving.value = false
         }
     }
 
@@ -320,9 +381,13 @@ class WeekViewModel @JvmOverloads constructor(
         _weekPlanId.value = week.weekPlanId
         _weekStart.value = week.weekStart
         _role.value = week.userRole
-        _tasks.value = week.tasks
+        _tasks.value = week.tasks.overlayPending(pendingTaskCompletions)
         _meals.value = week.meals
         _notes.value = week.notes
+        week.householdCode?.takeIf { it.isNotBlank() }?.let { code ->
+            _householdCode.value = code
+            sessionStore.updateHouseholdCode(code)
+        }
         val dates = WeekCalendar.datesInWeek(week.weekStart)
         if (_selectedDate.value.isEmpty() || !dates.contains(_selectedDate.value)) {
             _selectedDate.value = if (dates.contains(WeekCalendar.todayString())) {
@@ -350,12 +415,6 @@ class WeekViewModel @JvmOverloads constructor(
                 loadWeek(silent = true)
             }
         }
-    }
-
-    private fun slotOrder(slot: MealSlot): Int = when (slot) {
-        MealSlot.BREAKFAST -> 0
-        MealSlot.LUNCH -> 1
-        MealSlot.DINNER -> 2
     }
 
     companion object {

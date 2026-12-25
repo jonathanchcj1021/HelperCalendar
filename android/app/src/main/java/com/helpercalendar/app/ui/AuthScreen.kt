@@ -25,8 +25,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.layout.Row
+import androidx.compose.material3.TextButton
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
@@ -45,7 +50,8 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel()) {
     val error by viewModel.errorMessage.collectAsState()
     val busy by viewModel.isBusy.collectAsState()
     val createdCode by viewModel.createdHelperCode.collectAsState()
-    val createdHousehold by viewModel.createdHouseholdId.collectAsState()
+    val createdHousehold by viewModel.createdHouseholdCode.collectAsState()
+    val clipboard = LocalClipboardManager.current
 
     Column(
         modifier = Modifier
@@ -99,7 +105,16 @@ fun AuthScreen(viewModel: AuthViewModel = viewModel()) {
             ) {
                 Text(t("auth_created"), style = AppTheme.heading)
                 if (createdHousehold != null) {
-                    Text("${t("auth_household_id")}: $createdHousehold", style = AppTheme.caption)
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "${t("auth_household_id")}: $createdHousehold",
+                            style = AppTheme.heading,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = { clipboard.setText(AnnotatedString(createdHousehold ?: "")) }) {
+                            Text(t("common_copy"), style = AppTheme.caption.copy(color = AppTheme.accent))
+                        }
+                    }
                 }
                 Text("${t("auth_invite_code")}: $createdCode", style = AppTheme.body)
                 Text(t("auth_invite_once"), style = AppTheme.caption)

@@ -9,8 +9,9 @@ import {
   householdRowPath,
   householdTaskPath,
   householdWeekPlanPath,
+  isMealUpdate,
   isTaskUpdate,
-  MEAL_CONFLICT,
+  mealPatchPath,
   mealsInWeek,
   mealsWeekPath,
   notesWeekPath,
@@ -46,7 +47,17 @@ Deno.test("PostgREST upserts include on_conflict unique keys", () => {
     upsertPath("task_completions", TASK_COMPLETION_CONFLICT),
     "task_completions?on_conflict=task_id,completion_date",
   );
-  assertEquals(upsertPath("meals", MEAL_CONFLICT), "meals?on_conflict=week_plan_id,meal_date,meal_slot");
+});
+
+Deno.test("upsert_meal inserts a new dish unless an existing meal id is provided", () => {
+  assertEquals(isMealUpdate(undefined), false);
+  assertEquals(isMealUpdate(null), false);
+  assertEquals(isMealUpdate("not-a-uuid"), false);
+  assertEquals(isMealUpdate(TASK_A), true);
+  assertEquals(
+    mealPatchPath(TASK_A, HOUSEHOLD),
+    `meals?id=eq.${TASK_A}&household_id=eq.${HOUSEHOLD}`,
+  );
 });
 
 Deno.test("writes stay scoped to the session household", () => {
@@ -131,10 +142,11 @@ Deno.test("helper allow-list stays toggle_task, toggle_meal, and add_note", () =
 });
 
 Deno.test("get-week returns week_plan_id for upsert_meal", () => {
-  const body = getWeekBody(WEEK_START, WEEK_PLAN, "employer", [], [], []);
+  const body = getWeekBody(WEEK_START, WEEK_PLAN, "employer", [], [], [], "HC7K2M9P");
   assertEquals(body.week_plan_id, WEEK_PLAN);
   assertEquals(body.week_start, WEEK_START);
   assertEquals(body.role, "employer");
+  assertEquals(body.household_code, "HC7K2M9P");
 });
 
 Deno.test("get-week keeps meals inside Monday-Sunday", () => {

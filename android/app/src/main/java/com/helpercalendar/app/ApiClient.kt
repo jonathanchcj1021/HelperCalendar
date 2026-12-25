@@ -12,6 +12,7 @@ import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.MultipartBody
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -162,6 +163,49 @@ class ApiClient(
         refuseIfOffline()
         withContext(Dispatchers.IO) {
             postRaw("mutate-plan", payload, authorized = true)
+        }
+    }
+
+    suspend fun getSalary(year: Int): SalaryYearResponse =
+        post("get-salary", buildJsonObject { put("year", year) }, authorized = true)
+
+    suspend fun mutateSalary(payload: JsonObject) {
+        refuseIfOffline()
+        withContext(Dispatchers.IO) {
+            postRaw("mutate-salary", payload, authorized = true)
+        }
+    }
+
+    suspend fun uploadSalaryReceipt(payMonth: String, bytes: ByteArray, contentType: String, fileName: String) {
+        refuseIfOffline()
+        withContext(Dispatchers.IO) {
+            val body = MultipartBody.Builder()
+                .setType(MultipartBody.FORM)
+                .addFormDataPart("pay_month", payMonth)
+                .addFormDataPart(
+                    "file",
+                    fileName,
+                    bytes.toRequestBody(contentType.toMediaType()),
+                )
+                .build()
+            val requestBuilder = Request.Builder()
+                .url("${AppConfig.functionsBaseUrl}/upload-salary-receipt")
+                .post(body)
+                .header("X-Correlation-ID", UUID.randomUUID().toString())
+                .header("apikey", AppConfig.supabaseAnonKey)
+            val token = sessionStore.session.value?.sessionToken ?: throw ApiClientError.Unauthenticated
+            requestBuilder.header("Authorization", "Bearer $token")
+            http.newCall(requestBuilder.build()).execute().use { response ->
+                val raw = response.body?.string().orEmpty()
+                if (!response.isSuccessful) {
+                    val parsed = runCatching { json.decodeFromString<ApiErrorBody>(raw) }.getOrNull()
+                    if (parsed?.code == "UNAUTHENTICATED") throw ApiClientError.Unauthenticated
+                    throw ApiClientError.Server(
+                        code = parsed?.code ?: "HTTP_${response.code}",
+                        message = parsed?.message ?: "Request failed",
+                    )
+                }
+            }
         }
     }
 

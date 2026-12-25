@@ -17,6 +17,14 @@ protocol WeekAPIClient: AnyObject {
     func unsubscribeFromPlanChanges()
 }
 
+@MainActor
+protocol SalaryAPIClient: AnyObject {
+    var isOffline: Bool { get }
+    func getSalary(year: Int) async throws -> SalaryYearResponse
+    func mutateSalary(_ payload: [String: Any]) async throws
+    func uploadSalaryReceipt(payMonth: String, data: Data, contentType: String, fileName: String) async throws
+}
+
 final class NetworkMonitor: ConnectivityMonitoring {
     static let shared = NetworkMonitor()
 
@@ -64,7 +72,7 @@ final class NetworkMonitor: ConnectivityMonitoring {
 }
 
 @MainActor
-final class APIClient: WeekAPIClient {
+final class APIClient: WeekAPIClient, SalaryAPIClient {
     static let shared = APIClient()
 
     private let session: URLSession
@@ -141,6 +149,50 @@ final class APIClient: WeekAPIClient {
     func mutatePlan(_ payload: [String: Any]) async throws {
         try refuseIfOffline()
         let _: EmptyJSON = try await post(path: "mutate-plan", body: payload, authorized: true)
+    }
+
+    func getSalary(year: Int) async throws -> SalaryYearResponse {
+        try refuseIfOffline()
+        return try await post(path: "get-salary", body: ["year": year], authorized: true)
+    }
+
+    func mutateSalary(_ payload: [String: Any]) async throws {
+        try refuseIfOffline()
+        let _: EmptyJSON = try await post(path: "mutate-salary", body: payload, authorized: true)
+    }
+
+    func uploadSalaryReceipt(payMonth: String, data: Data, contentType: String, fileName: String) async throws {
+        try refuseIfOffline()
+        guard let base = AppConfig.functionsBaseURL else { throw APIClientError.invalidURL }
+        let url = base.appendingPathComponent("upload-salary-receipt")
+        let boundary = "Boundary-\(UUID().uuidString)"
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("multipart/form-data; boundary=\(boundary)", forHTTPHeaderField: "Content-Type")
+        request.setValue(UUID().uuidString, forHTTPHeaderField: "X-Correlation-ID")
+        request.setValue(AppConfig.supabaseAnonKey, forHTTPHeaderField: "apikey")
+        guard let token = SessionStore.shared.session?.sessionToken else {
+            throw APIClientError.unauthenticated
+        }
+        request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+        var body = Data()
+        body.append("--\(boundary)\r\n")
+        body.append("Content-Disposition: form-data; name=\"pay_month\"\r\n\r\n")
+        body.append("\(payMonth)\r\n")
+        body.append("--\(boundary)\r\n")
+        body.append("Content-Disposition: form-data; name=\"file\"; filename=\"\(fileName)\"\r\n")
+        body.append("Content-Type: \(contentType)\r\n\r\n")
+        body.append(data)
+        body.append("\r\n--\(boundary)--\r\n")
+        request.httpBody = body
+        let (responseData, response) = try await session.data(for: request)
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if !(200...299).contains(status) {
+            if let errorBody = try? JSONDecoder().decode(APIErrorBody.self, from: responseData) {
+                throw APIClientError.server(code: errorBody.code, message: errorBody.message)
+            }
+            throw APIClientError.server(code: "HTTP_\(status)", message: "Request failed")
+        }
     }
 
     func subscribeToPlanChanges(onChange: @escaping () -> Void) {
@@ -271,6 +323,14 @@ final class APIClient: WeekAPIClient {
             } catch {
                 return
             }
+        }
+    }
+}
+
+private extension Data {
+    mutating func append(_ string: String) {
+        if let data = string.data(using: .utf8) {
+            append(data)
         }
     }
 }

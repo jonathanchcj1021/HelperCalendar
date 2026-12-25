@@ -7,6 +7,14 @@ struct SessionState: Codable {
     let sessionToken: String
     let role: UserRole
     let householdId: String
+    let householdCode: String?
+
+    init(sessionToken: String, role: UserRole, householdId: String, householdCode: String? = nil) {
+        self.sessionToken = sessionToken
+        self.role = role
+        self.householdId = householdId
+        self.householdCode = householdCode
+    }
 }
 
 struct WeekTask: Codable, Identifiable, Equatable {
@@ -20,6 +28,7 @@ struct WeekTask: Codable, Identifiable, Equatable {
     let repeatsWeekly: Bool?
     let repeatDays: [Bool]?
     let taskDate: String?
+    let sortOrder: Int
 
     enum CodingKeys: String, CodingKey {
         case id, date, completed
@@ -30,6 +39,7 @@ struct WeekTask: Codable, Identifiable, Equatable {
         case repeatsWeekly = "repeats_weekly"
         case repeatDays = "repeat_days"
         case taskDate = "task_date"
+        case sortOrder = "sort_order"
     }
 
     init(
@@ -42,7 +52,8 @@ struct WeekTask: Codable, Identifiable, Equatable {
         completed: Bool,
         repeatsWeekly: Bool? = nil,
         repeatDays: [Bool]? = nil,
-        taskDate: String? = nil
+        taskDate: String? = nil,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.date = date
@@ -54,6 +65,54 @@ struct WeekTask: Codable, Identifiable, Equatable {
         self.repeatsWeekly = repeatsWeekly
         self.repeatDays = repeatDays
         self.taskDate = taskDate
+        self.sortOrder = sortOrder
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(String.self, forKey: .id)
+        date = try container.decode(String.self, forKey: .date)
+        originalText = try container.decode(String.self, forKey: .originalText)
+        textZhHant = try container.decodeIfPresent(String.self, forKey: .textZhHant)
+        textEn = try container.decodeIfPresent(String.self, forKey: .textEn)
+        translationFailed = try container.decodeIfPresent(Bool.self, forKey: .translationFailed) ?? false
+        completed = try container.decodeIfPresent(Bool.self, forKey: .completed) ?? false
+        repeatsWeekly = try container.decodeIfPresent(Bool.self, forKey: .repeatsWeekly)
+        repeatDays = try container.decodeIfPresent([Bool].self, forKey: .repeatDays)
+        taskDate = try container.decodeIfPresent(String.self, forKey: .taskDate)
+        sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+    }
+
+    func withCompleted(_ completed: Bool) -> WeekTask {
+        WeekTask(
+            id: id,
+            date: date,
+            originalText: originalText,
+            textZhHant: textZhHant,
+            textEn: textEn,
+            translationFailed: translationFailed,
+            completed: completed,
+            repeatsWeekly: repeatsWeekly,
+            repeatDays: repeatDays,
+            taskDate: taskDate,
+            sortOrder: sortOrder
+        )
+    }
+
+    func withSortOrder(_ sortOrder: Int) -> WeekTask {
+        WeekTask(
+            id: id,
+            date: date,
+            originalText: originalText,
+            textZhHant: textZhHant,
+            textEn: textEn,
+            translationFailed: translationFailed,
+            completed: completed,
+            repeatsWeekly: repeatsWeekly,
+            repeatDays: repeatDays,
+            taskDate: taskDate,
+            sortOrder: sortOrder
+        )
     }
 }
 
@@ -70,6 +129,7 @@ struct WeekMeal: Codable, Identifiable, Equatable {
     let mealTime: String?
     let cooked: Bool
     let translationFailed: Bool
+    let sortOrder: Int
 
     enum CodingKeys: String, CodingKey {
         case id, cooked
@@ -83,6 +143,7 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         case notesEn = "notes_en"
         case mealTime = "meal_time"
         case translationFailed = "translation_failed"
+        case sortOrder = "sort_order"
     }
 
     init(
@@ -97,7 +158,8 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         notesEn: String? = nil,
         mealTime: String?,
         cooked: Bool,
-        translationFailed: Bool
+        translationFailed: Bool,
+        sortOrder: Int = 0
     ) {
         self.id = id
         self.date = date
@@ -111,6 +173,7 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         self.mealTime = mealTime
         self.cooked = cooked
         self.translationFailed = translationFailed
+        self.sortOrder = sortOrder
     }
 
     init(from decoder: Decoder) throws {
@@ -127,6 +190,25 @@ struct WeekMeal: Codable, Identifiable, Equatable {
         mealTime = try container.decodeIfPresent(String.self, forKey: .mealTime)
         cooked = try container.decodeIfPresent(Bool.self, forKey: .cooked) ?? false
         translationFailed = try container.decodeIfPresent(Bool.self, forKey: .translationFailed) ?? false
+        sortOrder = try container.decodeIfPresent(Int.self, forKey: .sortOrder) ?? 0
+    }
+
+    func withSortOrder(_ sortOrder: Int) -> WeekMeal {
+        WeekMeal(
+            id: id,
+            date: date,
+            slot: slot,
+            dishOriginal: dishOriginal,
+            dishZhHant: dishZhHant,
+            dishEn: dishEn,
+            notesOriginal: notesOriginal,
+            notesZhHant: notesZhHant,
+            notesEn: notesEn,
+            mealTime: mealTime,
+            cooked: cooked,
+            translationFailed: translationFailed,
+            sortOrder: sortOrder
+        )
     }
 }
 
@@ -156,6 +238,7 @@ struct WeekResponse: Codable {
     let weekPlanId: String
     let weekStart: String
     let role: UserRole
+    let householdCode: String?
     let tasks: [WeekTask]
     let meals: [WeekMeal]
     let notes: [WeekNote]
@@ -164,6 +247,25 @@ struct WeekResponse: Codable {
         case role, tasks, meals, notes
         case weekPlanId = "week_plan_id"
         case weekStart = "week_start"
+        case householdCode = "household_code"
+    }
+
+    init(
+        weekPlanId: String,
+        weekStart: String,
+        role: UserRole,
+        householdCode: String? = nil,
+        tasks: [WeekTask],
+        meals: [WeekMeal],
+        notes: [WeekNote]
+    ) {
+        self.weekPlanId = weekPlanId
+        self.weekStart = weekStart
+        self.role = role
+        self.householdCode = householdCode
+        self.tasks = tasks
+        self.meals = meals
+        self.notes = notes
     }
 }
 
@@ -171,12 +273,14 @@ struct CreateHouseholdResponse: Codable {
     let sessionToken: String
     let role: UserRole
     let householdId: String
+    let householdCode: String?
     let helperCode: String
 
     enum CodingKeys: String, CodingKey {
         case role
         case sessionToken = "session_token"
         case householdId = "household_id"
+        case householdCode = "household_code"
         case helperCode = "helper_code"
     }
 }
@@ -185,11 +289,13 @@ struct JoinHouseholdResponse: Codable {
     let sessionToken: String
     let role: UserRole
     let householdId: String
+    let householdCode: String?
 
     enum CodingKeys: String, CodingKey {
         case role
         case sessionToken = "session_token"
         case householdId = "household_id"
+        case householdCode = "household_code"
     }
 }
 
@@ -199,6 +305,38 @@ struct RotateHelperCodeResponse: Codable {
     enum CodingKeys: String, CodingKey {
         case helperCode = "helper_code"
     }
+}
+
+struct SalaryReceipt: Codable, Identifiable, Equatable {
+    let id: String
+    let url: String
+    let contentType: String
+
+    enum CodingKeys: String, CodingKey {
+        case id, url
+        case contentType = "content_type"
+    }
+}
+
+struct SalaryPayment: Codable, Identifiable, Equatable {
+    let id: String
+    let payMonth: String
+    let amountHkd: String
+    let paidOn: String
+    let note: String
+    let receipts: [SalaryReceipt]
+
+    enum CodingKeys: String, CodingKey {
+        case id, note, receipts
+        case payMonth = "pay_month"
+        case amountHkd = "amount_hkd"
+        case paidOn = "paid_on"
+    }
+}
+
+struct SalaryYearResponse: Codable, Equatable {
+    let year: Int
+    let payments: [SalaryPayment]
 }
 
 struct APIErrorBody: Codable {
@@ -286,6 +424,17 @@ enum WeekCalendar {
         calendar.timeZone = TimeZone.current
         let weekday = calendar.component(.weekday, from: date)
         return weekday == 1 ? 6 : weekday - 2
+    }
+
+    static func progressLabel(for isoDate: String, language: AppLanguage) -> String {
+        let formatter = formatter()
+        guard let date = formatter.date(from: isoDate) else { return isoDate }
+        let display = DateFormatter()
+        display.calendar = Calendar(identifier: .gregorian)
+        display.timeZone = TimeZone.current
+        display.locale = Locale(identifier: language == .zhHant ? "zh_Hant" : "en_US")
+        display.dateFormat = language == .zhHant ? "EEEE M月d日" : "EEEE d MMM"
+        return display.string(from: date)
     }
 }
 

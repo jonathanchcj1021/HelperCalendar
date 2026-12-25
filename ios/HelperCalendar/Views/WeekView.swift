@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct WeekView: View {
     @EnvironmentObject private var sessionStore: SessionStore
@@ -124,7 +125,7 @@ struct WeekView: View {
                         showAddMeal = true
                     }
                     .font(AppTheme.captionFont)
-                    .disabled(!viewModel.canWrite)
+                    .disabled(!viewModel.canWrite || viewModel.isSaving)
                 }
             }
             if viewModel.selectedMeals.isEmpty {
@@ -134,13 +135,32 @@ struct WeekView: View {
             }
             ForEach(viewModel.selectedMeals) { meal in
                 mealCard(meal)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .modifier(ReorderDropModifier(
+                        enabled: viewModel.canEditPlan && viewModel.canWrite,
+                        itemId: meal.id,
+                        onDrop: { sourceId in
+                            Task { await viewModel.reorderMeals(moving: sourceId, onto: meal.id) }
+                        }
+                    ))
+            }
+            if viewModel.canEditPlan {
+                Button(L10n.t("week.add_meal", language: sessionStore.language)) {
+                    showAddMeal = true
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!viewModel.canWrite || viewModel.isSaving)
             }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: viewModel.selectedMeals.map(\.id))
     }
 
     private func mealCard(_ meal: WeekMeal) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
+                if viewModel.canEditPlan {
+                    dragHandle
+                }
                 Text(slotLabel(meal.slot) + (meal.mealTime.map { " · \($0)" } ?? "") + (meal.cooked ? " · \(L10n.t("week.cooked", language: sessionStore.language))" : ""))
                     .font(AppTheme.captionFont)
                     .foregroundStyle(AppTheme.accent)
@@ -167,14 +187,16 @@ struct WeekView: View {
                     .foregroundStyle(AppTheme.warning)
             }
             Button(meal.cooked ? L10n.t("week.mark_uncooked", language: sessionStore.language) : L10n.t("week.mark_cooked", language: sessionStore.language)) {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 Task { await viewModel.toggleMeal(meal) }
             }
             .font(AppTheme.captionFont)
-            .disabled(!viewModel.canWrite)
+            .disabled(!viewModel.canWrite || viewModel.isSaving)
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(meal.cooked ? Color(red: 232 / 255, green: 246 / 255, blue: 238 / 255) : AppTheme.card)
+        .animation(.easeInOut(duration: 0.25), value: meal.cooked)
         .overlay(alignment: .leading) {
             Rectangle().fill(AppTheme.accent).frame(width: 4)
         }
@@ -193,7 +215,7 @@ struct WeekView: View {
                         showAddTask = true
                     }
                     .font(AppTheme.captionFont)
-                    .disabled(!viewModel.canWrite)
+                    .disabled(!viewModel.canWrite || viewModel.isSaving)
                 }
             }
             if viewModel.selectedTasks.isEmpty {
@@ -203,18 +225,37 @@ struct WeekView: View {
             }
             ForEach(viewModel.selectedTasks) { task in
                 taskRow(task)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+                    .modifier(ReorderDropModifier(
+                        enabled: viewModel.canEditPlan && viewModel.canWrite,
+                        itemId: task.id,
+                        onDrop: { sourceId in
+                            Task { await viewModel.reorderTasks(moving: sourceId, onto: task.id) }
+                        }
+                    ))
+            }
+            if viewModel.canEditPlan {
+                Button(L10n.t("week.add_task", language: sessionStore.language)) {
+                    showAddTask = true
+                }
+                .buttonStyle(PrimaryButtonStyle())
+                .disabled(!viewModel.canWrite || viewModel.isSaving)
             }
         }
+        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: viewModel.selectedTasks.map(\.id))
     }
 
     private func taskRow(_ task: WeekTask) -> some View {
         HStack(alignment: .top, spacing: 12) {
             Button {
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 Task { await viewModel.toggleTask(task) }
             } label: {
                 Image(systemName: task.completed ? "checkmark.square.fill" : "square")
                     .font(.system(size: 28, weight: .bold))
                     .foregroundStyle(task.completed ? AppTheme.accent : AppTheme.header)
+                    .scaleEffect(task.completed ? 1.08 : 1)
+                    .animation(.spring(response: 0.28, dampingFraction: 0.55), value: task.completed)
             }
             .disabled(!viewModel.canWrite)
 
@@ -236,6 +277,7 @@ struct WeekView: View {
                 }
                 .font(AppTheme.captionFont)
                 .disabled(!viewModel.canWrite)
+                dragHandle
             }
         }
         .padding(14)
@@ -269,15 +311,18 @@ struct WeekView: View {
                 .background(AppTheme.card)
                 .clipShape(RoundedRectangle(cornerRadius: 12))
                 .disabled(!viewModel.canWrite)
-            Button(L10n.t("week.add_note", language: sessionStore.language)) {
+            Button(viewModel.isSaving ? L10n.t("week.saving", language: sessionStore.language) : L10n.t("week.add_note", language: sessionStore.language)) {
                 Task {
                     if await viewModel.addNote(noteText) {
-                        noteText = ""
+                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                        withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) {
+                            noteText = ""
+                        }
                     }
                 }
             }
             .buttonStyle(PrimaryButtonStyle())
-            .disabled(!viewModel.canWrite)
+            .disabled(!viewModel.canWrite || viewModel.isSaving)
         }
     }
 
@@ -292,6 +337,33 @@ struct WeekView: View {
 
     private func slotLabel(_ slot: MealSlot) -> String {
         L10n.t("meal.\(slot.rawValue)", language: sessionStore.language)
+    }
+
+    private var dragHandle: some View {
+        Image(systemName: "line.3.horizontal")
+            .font(.system(size: 16, weight: .bold))
+            .foregroundStyle(AppTheme.muted)
+            .accessibilityLabel(L10n.t("week.drag", language: sessionStore.language))
+    }
+}
+
+private struct ReorderDropModifier: ViewModifier {
+    let enabled: Bool
+    let itemId: String
+    let onDrop: (String) -> Void
+
+    func body(content: Content) -> some View {
+        if enabled {
+            content
+                .draggable(itemId)
+                .dropDestination(for: String.self) { items, _ in
+                    guard let sourceId = items.first, sourceId != itemId else { return false }
+                    onDrop(sourceId)
+                    return true
+                }
+        } else {
+            content
+        }
     }
 }
 
@@ -337,14 +409,15 @@ private struct TaskEditorSheet: View {
                     Button(L10n.t("common.cancel", language: sessionStore.language)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("common.save", language: sessionStore.language)) {
+                    Button(viewModel.isSaving ? L10n.t("week.saving", language: sessionStore.language) : L10n.t("common.save", language: sessionStore.language)) {
                         Task {
                             if await viewModel.saveTask(id: task?.id, text: text, repeatsWeekly: repeatsWeekly, repeatDays: repeatDays) {
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
                                 dismiss()
                             }
                         }
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite)
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite || viewModel.isSaving)
                 }
             }
             .onAppear {
@@ -376,7 +449,7 @@ private struct MealEditorSheet: View {
     @ObservedObject var viewModel: WeekViewModel
     let meal: WeekMeal?
     @Environment(\.dismiss) private var dismiss
-    @State private var slot: MealSlot = .lunch
+    @State private var slot: MealSlot = .dinner
     @State private var dish = ""
     @State private var notes = ""
     @State private var mealTime = ""
@@ -415,14 +488,15 @@ private struct MealEditorSheet: View {
                     Button(L10n.t("common.cancel", language: sessionStore.language)) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("common.save", language: sessionStore.language)) {
+                    Button(viewModel.isSaving ? L10n.t("week.saving", language: sessionStore.language) : L10n.t("common.save", language: sessionStore.language)) {
                         Task {
                             if await viewModel.saveMeal(existing: meal, slot: slot, dish: dish, notes: notes, mealTime: mealTime) {
+                                UINotificationFeedbackGenerator().notificationOccurred(.success)
                                 dismiss()
                             }
                         }
                     }
-                    .disabled(dish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite)
+                    .disabled(dish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite || viewModel.isSaving)
                 }
             }
             .onAppear {
