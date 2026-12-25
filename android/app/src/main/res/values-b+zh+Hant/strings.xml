@@ -46,6 +46,8 @@
     <string name="week_notes">備註</string>
     <string name="week_add_meal">新增餐單</string>
     <string name="week_add_task">新增待辦</string>
+    <string name="week_add_first_meal">新增第一餐</string>
+    <string name="week_add_first_task">新增第一項待辦</string>
     <string name="week_add_note">留備註</string>
     <string name="week_edit">修改</string>
     <string name="week_cooked">已煮好</string>

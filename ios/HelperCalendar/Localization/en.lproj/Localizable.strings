@@ -42,6 +42,8 @@
 "week.notes" = "Notes";
 "week.add_meal" = "Add meal";
 "week.add_task" = "Add task";
+"week.add_first_meal" = "Add first meal";
+"week.add_first_task" = "Add first task";
 "week.add_note" = "Add note";
 "week.edit" = "Edit";
 "week.cooked" = "Cooked";

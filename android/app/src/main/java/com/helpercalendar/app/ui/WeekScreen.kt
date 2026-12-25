@@ -3,6 +3,7 @@ package com.helpercalendar.app.ui
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -15,11 +16,14 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Checkbox
@@ -41,6 +45,7 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -165,19 +170,26 @@ fun WeekScreen(
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(t("week_meals"), style = AppTheme.heading.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
                 TextButton(onClick = { showMealsOverview = true }) {
                     Text(t("week_overview"), style = AppTheme.caption.copy(color = AppTheme.accent))
                 }
                 if (canEdit) {
-                    TextButton(onClick = { showAddMeal = true }, enabled = canSave) {
-                        Text(t("week_add_meal"), style = AppTheme.caption.copy(color = AppTheme.accent))
-                    }
+                    PlusCircleButton(
+                        contentDescription = t("week_add_meal"),
+                        enabled = canSave,
+                        onClick = { showAddMeal = true },
+                    )
                 }
             }
             if (selectedMeals.isEmpty()) {
-                Text(t("week_no_meals"), style = AppTheme.body.copy(color = AppTheme.muted))
+                EmptyDayCard(
+                    message = t("week_no_meals"),
+                    actionLabel = if (canEdit) t("week_add_first_meal") else null,
+                    enabled = canSave,
+                    onAction = { showAddMeal = true },
+                )
             }
             selectedMeals.forEachIndexed { index, meal ->
                 ReorderableRow(
@@ -223,20 +235,24 @@ fun WeekScreen(
                     )
                 }
             }
-            if (canEdit) {
-                PrimaryButton(t("week_add_meal"), enabled = canSave) { showAddMeal = true }
-            }
 
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(t("week_tasks"), style = AppTheme.heading.copy(color = AppTheme.accent), modifier = Modifier.weight(1f))
                 if (canEdit) {
-                    TextButton(onClick = { showAddTask = true }, enabled = canSave) {
-                        Text(t("week_add_task"), style = AppTheme.caption.copy(color = AppTheme.accent))
-                    }
+                    PlusCircleButton(
+                        contentDescription = t("week_add_task"),
+                        enabled = canSave,
+                        onClick = { showAddTask = true },
+                    )
                 }
             }
             if (selectedTasks.isEmpty()) {
-                Text(t("week_no_tasks"), style = AppTheme.body.copy(color = AppTheme.muted))
+                EmptyDayCard(
+                    message = t("week_no_tasks"),
+                    actionLabel = if (canEdit) t("week_add_first_task") else null,
+                    enabled = canSave,
+                    onAction = { showAddTask = true },
+                )
             }
             selectedTasks.forEachIndexed { index, task ->
                 ReorderableRow(
@@ -306,9 +322,6 @@ fun WeekScreen(
                         }
                     }
                 }
-            }
-            if (canEdit) {
-                PrimaryButton(t("week_add_task"), enabled = canSave) { showAddTask = true }
             }
 
             Text(t("week_notes"), style = AppTheme.heading.copy(color = AppTheme.accent))
@@ -592,6 +605,59 @@ private fun MealEditorDialog(
             TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
         },
     )
+}
+
+@Composable
+private fun PlusCircleButton(
+    contentDescription: String,
+    enabled: Boolean,
+    onClick: () -> Unit,
+) {
+    Box(
+        modifier = Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(if (enabled) AppTheme.accent else AppTheme.accent.copy(alpha = 0.45f))
+            .clickable(enabled = enabled, onClick = onClick),
+        contentAlignment = Alignment.Center,
+    ) {
+        Icon(
+            imageVector = Icons.Filled.Add,
+            contentDescription = contentDescription,
+            tint = Color.White,
+        )
+    }
+}
+
+@Composable
+private fun EmptyDayCard(
+    message: String,
+    actionLabel: String?,
+    enabled: Boolean,
+    onAction: () -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(AppTheme.card, RoundedCornerShape(12.dp))
+            .border(1.5.dp, AppTheme.accent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(message, style = AppTheme.body.copy(color = AppTheme.muted))
+        if (actionLabel != null) {
+            TextButton(onClick = onAction, enabled = enabled) {
+                Icon(
+                    imageVector = Icons.Filled.Add,
+                    contentDescription = null,
+                    tint = AppTheme.accent,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text(actionLabel, style = AppTheme.caption.copy(color = AppTheme.accent))
+            }
+        }
+    }
 }
 
 @Composable
