@@ -46,6 +46,8 @@
     <string name="week_notes">Notes</string>
     <string name="week_add_meal">Add meal</string>
     <string name="week_add_task">Add task</string>
+    <string name="week_add_first_meal">Add first meal</string>
+    <string name="week_add_first_task">Add first task</string>
     <string name="week_add_note">Add note</string>
     <string name="week_edit">Edit</string>
     <string name="week_cooked">Cooked</string>

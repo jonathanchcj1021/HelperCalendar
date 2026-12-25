@@ -127,7 +127,7 @@ struct WeekView: View {
 
     private var mealsSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 10) {
                 Text(L10n.t("week.meals", language: sessionStore.language))
                     .font(AppTheme.headingFont)
                     .foregroundStyle(AppTheme.accent)
@@ -137,41 +137,44 @@ struct WeekView: View {
                 }
                 .font(AppTheme.captionFont)
                 if viewModel.canEditPlan {
-                    Button(L10n.t("week.add_meal", language: sessionStore.language)) {
+                    PlusCircleButton(
+                        accessibilityLabel: L10n.t("week.add_meal", language: sessionStore.language),
+                        enabled: viewModel.canWrite && !viewModel.isSaving
+                    ) {
                         showAddMeal = true
                     }
-                    .font(AppTheme.captionFont)
-                    .disabled(!viewModel.canWrite || viewModel.isSaving)
                 }
             }
-            if viewModel.selectedMeals.isEmpty {
-                Text(L10n.t("week.no_meals", language: sessionStore.language))
-                    .font(AppTheme.bodyFont)
-                    .foregroundStyle(AppTheme.muted)
-            }
-            ForEach(Array(viewModel.selectedMeals.enumerated()), id: \.element.id) { index, meal in
-                mealCard(meal)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .modifier(RowReorderModifier(
-                        itemId: meal.id,
-                        draggingId: draggingId,
-                        offset: rowOffset(itemId: meal.id, index: index, ids: viewModel.selectedMeals.map(\.id)),
-                        onHeight: { rowHeights[meal.id] = $0 }
-                    ))
-                    .highPriorityGesture(cardDragGesture(
-                        itemId: meal.id,
-                        ids: viewModel.selectedMeals.map(\.id),
-                        isMeal: true
-                    ))
-            }
-            if viewModel.canEditPlan {
-                Button(L10n.t("week.add_meal", language: sessionStore.language)) {
-                    showAddMeal = true
+            VStack(alignment: .leading, spacing: 10) {
+                if viewModel.selectedMeals.isEmpty {
+                    EmptyDayCard(
+                        message: L10n.t("week.no_meals", language: sessionStore.language),
+                        actionTitle: viewModel.canEditPlan ? L10n.t("week.add_first_meal", language: sessionStore.language) : nil,
+                        enabled: viewModel.canWrite && !viewModel.isSaving
+                    ) {
+                        showAddMeal = true
+                    }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!viewModel.canWrite || viewModel.isSaving)
+                ForEach(Array(viewModel.selectedMeals.enumerated()), id: \.element.id) { index, meal in
+                    mealCard(meal)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .modifier(RowReorderModifier(
+                            itemId: meal.id,
+                            draggingId: draggingId,
+                            offset: rowOffset(itemId: meal.id, index: index, ids: viewModel.selectedMeals.map(\.id)),
+                            onHeight: { rowHeights[meal.id] = $0 }
+                        ))
+                        .highPriorityGesture(cardDragGesture(
+                            itemId: meal.id,
+                            ids: viewModel.selectedMeals.map(\.id),
+                            isMeal: true
+                        ))
+                }
             }
+            .id(viewModel.selectedDate)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
+        .animation(.easeInOut(duration: 0.25), value: viewModel.selectedDate)
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: viewModel.selectedMeals.map(\.id))
     }
 
@@ -225,47 +228,50 @@ struct WeekView: View {
 
     private var tasksSection: some View {
         VStack(alignment: .leading, spacing: 10) {
-            HStack {
+            HStack(spacing: 10) {
                 Text(L10n.t("week.tasks", language: sessionStore.language))
                     .font(AppTheme.headingFont)
                     .foregroundStyle(AppTheme.accent)
                 Spacer()
                 if viewModel.canEditPlan {
-                    Button(L10n.t("week.add_task", language: sessionStore.language)) {
+                    PlusCircleButton(
+                        accessibilityLabel: L10n.t("week.add_task", language: sessionStore.language),
+                        enabled: viewModel.canWrite && !viewModel.isSaving
+                    ) {
                         showAddTask = true
                     }
-                    .font(AppTheme.captionFont)
-                    .disabled(!viewModel.canWrite || viewModel.isSaving)
                 }
             }
-            if viewModel.selectedTasks.isEmpty {
-                Text(L10n.t("week.no_tasks", language: sessionStore.language))
-                    .font(AppTheme.bodyFont)
-                    .foregroundStyle(AppTheme.muted)
-            }
-            ForEach(Array(viewModel.selectedTasks.enumerated()), id: \.element.id) { index, task in
-                taskRow(task)
-                    .transition(.move(edge: .bottom).combined(with: .opacity))
-                    .modifier(RowReorderModifier(
-                        itemId: task.id,
-                        draggingId: draggingId,
-                        offset: rowOffset(itemId: task.id, index: index, ids: viewModel.selectedTasks.map(\.id)),
-                        onHeight: { rowHeights[task.id] = $0 }
-                    ))
-                    .highPriorityGesture(cardDragGesture(
-                        itemId: task.id,
-                        ids: viewModel.selectedTasks.map(\.id),
-                        isMeal: false
-                    ))
-            }
-            if viewModel.canEditPlan {
-                Button(L10n.t("week.add_task", language: sessionStore.language)) {
-                    showAddTask = true
+            VStack(alignment: .leading, spacing: 10) {
+                if viewModel.selectedTasks.isEmpty {
+                    EmptyDayCard(
+                        message: L10n.t("week.no_tasks", language: sessionStore.language),
+                        actionTitle: viewModel.canEditPlan ? L10n.t("week.add_first_task", language: sessionStore.language) : nil,
+                        enabled: viewModel.canWrite && !viewModel.isSaving
+                    ) {
+                        showAddTask = true
+                    }
                 }
-                .buttonStyle(PrimaryButtonStyle())
-                .disabled(!viewModel.canWrite || viewModel.isSaving)
+                ForEach(Array(viewModel.selectedTasks.enumerated()), id: \.element.id) { index, task in
+                    taskRow(task)
+                        .transition(.move(edge: .bottom).combined(with: .opacity))
+                        .modifier(RowReorderModifier(
+                            itemId: task.id,
+                            draggingId: draggingId,
+                            offset: rowOffset(itemId: task.id, index: index, ids: viewModel.selectedTasks.map(\.id)),
+                            onHeight: { rowHeights[task.id] = $0 }
+                        ))
+                        .highPriorityGesture(cardDragGesture(
+                            itemId: task.id,
+                            ids: viewModel.selectedTasks.map(\.id),
+                            isMeal: false
+                        ))
+                }
             }
+            .id(viewModel.selectedDate)
+            .transition(.opacity.combined(with: .move(edge: .top)))
         }
+        .animation(.easeInOut(duration: 0.25), value: viewModel.selectedDate)
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: viewModel.selectedTasks.map(\.id))
     }
 
@@ -433,6 +439,71 @@ struct WeekView: View {
                     }
                 }
             }
+    }
+}
+
+private struct PlusCircleButton: View {
+    let accessibilityLabel: String
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: "plus")
+                .font(.system(size: 18, weight: .bold))
+                .foregroundStyle(.white)
+                .frame(width: 36, height: 36)
+                .background(AppTheme.accent.opacity(enabled ? 1 : 0.45))
+                .clipShape(Circle())
+                .frame(width: 44, height: 44)
+        }
+        .buttonStyle(PlusCirclePressStyle())
+        .disabled(!enabled)
+        .accessibilityLabel(accessibilityLabel)
+    }
+}
+
+private struct PlusCirclePressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? 0.92 : 1)
+            .animation(.spring(response: 0.22, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+private struct EmptyDayCard: View {
+    let message: String
+    let actionTitle: String?
+    let enabled: Bool
+    let action: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            Text(message)
+                .font(AppTheme.bodyFont)
+                .foregroundStyle(AppTheme.muted)
+            if let actionTitle {
+                Button(action: action) {
+                    HStack(spacing: 8) {
+                        Image(systemName: "plus")
+                            .font(.system(size: 14, weight: .bold))
+                        Text(actionTitle)
+                            .font(AppTheme.captionFont)
+                    }
+                    .foregroundStyle(AppTheme.accent)
+                }
+                .disabled(!enabled)
+                .opacity(enabled ? 1 : 0.45)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(AppTheme.card)
+        .overlay(
+            RoundedRectangle(cornerRadius: 12)
+                .stroke(AppTheme.accent.opacity(0.35), style: StrokeStyle(lineWidth: 1.5, dash: [6, 4]))
+        )
+        .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
 
