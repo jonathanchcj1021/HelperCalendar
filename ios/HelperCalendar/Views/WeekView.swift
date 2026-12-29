@@ -541,46 +541,72 @@ private struct TaskEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                TextField(L10n.t("week.task_placeholder", language: sessionStore.language), text: $text)
-                    .font(AppTheme.bodyFont)
-                Toggle(L10n.t("week.repeats_weekly", language: sessionStore.language), isOn: $repeatsWeekly)
-                if repeatsWeekly {
-                    ForEach(0..<7, id: \.self) { index in
-                        Toggle(weekdayName(index), isOn: $repeatDays[index])
-                    }
-                }
-                if let error = viewModel.errorMessage {
-                    Text(error)
-                        .font(AppTheme.captionFont)
-                        .foregroundStyle(.red)
-                }
-                if task != nil {
-                    Button(L10n.t("week.delete_task", language: sessionStore.language), role: .destructive) {
-                        Task {
-                            if let task, await viewModel.deleteTask(task) {
-                                dismiss()
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    EditorTextField(
+                        placeholder: L10n.t("week.task_placeholder", language: sessionStore.language),
+                        text: $text
+                    )
+                    Toggle(L10n.t("week.repeats_weekly", language: sessionStore.language), isOn: $repeatsWeekly)
+                        .font(AppTheme.bodyFont)
+                        .tint(AppTheme.accent)
+                        .padding(14)
+                        .background(AppTheme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
+                    if repeatsWeekly {
+                        VStack(spacing: 8) {
+                            ForEach(0..<7, id: \.self) { index in
+                                Toggle(weekdayName(index), isOn: $repeatDays[index])
+                                    .font(AppTheme.captionFont)
+                                    .tint(AppTheme.accent)
                             }
                         }
+                        .padding(14)
+                        .background(AppTheme.card)
+                        .clipShape(RoundedRectangle(cornerRadius: 12))
                     }
-                    .disabled(!viewModel.canWrite)
+                    if let error = viewModel.errorMessage {
+                        Text(error)
+                            .font(AppTheme.captionFont)
+                            .foregroundStyle(.red)
+                    }
+                    Button(viewModel.isSaving ? L10n.t("week.saving", language: sessionStore.language) : L10n.t("common.save", language: sessionStore.language)) {
+                        Task { await save() }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(!canSave)
+                    if task != nil {
+                        Button(L10n.t("week.delete_task", language: sessionStore.language), role: .destructive) {
+                            Task {
+                                if let task, await viewModel.deleteTask(task) {
+                                    dismiss()
+                                }
+                            }
+                        }
+                        .font(AppTheme.captionFont)
+                        .frame(maxWidth: .infinity)
+                        .disabled(!viewModel.canWrite)
+                    }
                 }
+                .padding(16)
             }
+            .background(AppTheme.background)
             .navigationTitle(task == nil ? L10n.t("week.add_task", language: sessionStore.language) : L10n.t("week.edit", language: sessionStore.language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppTheme.header, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.t("common.cancel", language: sessionStore.language)) { dismiss() }
+                        .foregroundStyle(.white)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(viewModel.isSaving ? L10n.t("week.saving", language: sessionStore.language) : L10n.t("common.save", language: sessionStore.language)) {
-                        Task {
-                            if await viewModel.saveTask(id: task?.id, text: text, repeatsWeekly: repeatsWeekly, repeatDays: repeatDays) {
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                dismiss()
-                            }
-                        }
+                        Task { await save() }
                     }
-                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite || viewModel.isSaving)
+                    .foregroundStyle(.white)
+                    .disabled(!canSave)
                 }
             }
             .onAppear {
@@ -598,6 +624,18 @@ private struct TaskEditorSheet: View {
                     repeatDays[index] = true
                 }
             }
+        }
+        .presentationBackground(AppTheme.background)
+    }
+
+    private var canSave: Bool {
+        !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && viewModel.canWrite && !viewModel.isSaving
+    }
+
+    private func save() async {
+        if await viewModel.saveTask(id: task?.id, text: text, repeatsWeekly: repeatsWeekly, repeatDays: repeatDays) {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
         }
     }
 
@@ -619,47 +657,70 @@ private struct MealEditorSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
-                Picker(L10n.t("week.meals", language: sessionStore.language), selection: $slot) {
-                    Text(L10n.t("meal.breakfast", language: sessionStore.language)).tag(MealSlot.breakfast)
-                    Text(L10n.t("meal.lunch", language: sessionStore.language)).tag(MealSlot.lunch)
-                    Text(L10n.t("meal.dinner", language: sessionStore.language)).tag(MealSlot.dinner)
-                }
-                .disabled(meal != nil)
-                TextField(L10n.t("week.dish_placeholder", language: sessionStore.language), text: $dish)
-                TextField(L10n.t("week.meal_notes_placeholder", language: sessionStore.language), text: $notes)
-                TextField(L10n.t("week.meal_time_placeholder", language: sessionStore.language), text: $mealTime)
-                if let error = viewModel.errorMessage {
-                    Text(error)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    Text(L10n.t("week.meals", language: sessionStore.language))
                         .font(AppTheme.captionFont)
-                        .foregroundStyle(.red)
-                }
-                if meal != nil {
-                    Button(L10n.t("week.delete_meal", language: sessionStore.language), role: .destructive) {
-                        Task {
-                            if let meal, await viewModel.deleteMeal(meal) {
-                                dismiss()
+                        .foregroundStyle(AppTheme.accent)
+                    HStack(spacing: 8) {
+                        slotChip(.breakfast)
+                        slotChip(.lunch)
+                        slotChip(.dinner)
+                    }
+                    EditorTextField(
+                        placeholder: L10n.t("week.dish_placeholder", language: sessionStore.language),
+                        text: $dish
+                    )
+                    EditorTextField(
+                        placeholder: L10n.t("week.meal_notes_placeholder", language: sessionStore.language),
+                        text: $notes
+                    )
+                    EditorTextField(
+                        placeholder: L10n.t("week.meal_time_placeholder", language: sessionStore.language),
+                        text: $mealTime
+                    )
+                    if let error = viewModel.errorMessage {
+                        Text(error)
+                            .font(AppTheme.captionFont)
+                            .foregroundStyle(.red)
+                    }
+                    Button(viewModel.isSaving ? L10n.t("week.saving", language: sessionStore.language) : L10n.t("common.save", language: sessionStore.language)) {
+                        Task { await save() }
+                    }
+                    .buttonStyle(PrimaryButtonStyle())
+                    .disabled(!canSave)
+                    if meal != nil {
+                        Button(L10n.t("week.delete_meal", language: sessionStore.language), role: .destructive) {
+                            Task {
+                                if let meal, await viewModel.deleteMeal(meal) {
+                                    dismiss()
+                                }
                             }
                         }
+                        .font(AppTheme.captionFont)
+                        .frame(maxWidth: .infinity)
+                        .disabled(!viewModel.canWrite)
                     }
-                    .disabled(!viewModel.canWrite)
                 }
+                .padding(16)
             }
+            .background(AppTheme.background)
             .navigationTitle(meal == nil ? L10n.t("week.add_meal", language: sessionStore.language) : L10n.t("week.edit", language: sessionStore.language))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbarBackground(AppTheme.header, for: .navigationBar)
+            .toolbarBackground(.visible, for: .navigationBar)
+            .toolbarColorScheme(.dark, for: .navigationBar)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button(L10n.t("common.cancel", language: sessionStore.language)) { dismiss() }
+                        .foregroundStyle(.white)
                 }
                 ToolbarItem(placement: .confirmationAction) {
                     Button(viewModel.isSaving ? L10n.t("week.saving", language: sessionStore.language) : L10n.t("common.save", language: sessionStore.language)) {
-                        Task {
-                            if await viewModel.saveMeal(existing: meal, slot: slot, dish: dish, notes: notes, mealTime: mealTime) {
-                                UINotificationFeedbackGenerator().notificationOccurred(.success)
-                                dismiss()
-                            }
-                        }
+                        Task { await save() }
                     }
-                    .disabled(dish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !viewModel.canWrite || viewModel.isSaving)
+                    .foregroundStyle(.white)
+                    .disabled(!canSave)
                 }
             }
             .onAppear {
@@ -671,5 +732,48 @@ private struct MealEditorSheet: View {
                 }
             }
         }
+        .presentationBackground(AppTheme.background)
+    }
+
+    private var canSave: Bool {
+        !dish.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && viewModel.canWrite && !viewModel.isSaving
+    }
+
+    private func save() async {
+        if await viewModel.saveMeal(existing: meal, slot: slot, dish: dish, notes: notes, mealTime: mealTime) {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            dismiss()
+        }
+    }
+
+    private func slotChip(_ value: MealSlot) -> some View {
+        Button {
+            if meal == nil {
+                slot = value
+            }
+        } label: {
+            Text(L10n.t("meal.\(value.rawValue)", language: sessionStore.language))
+                .font(AppTheme.captionFont)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 10)
+                .foregroundStyle(slot == value ? Color.white : AppTheme.text)
+                .background(slot == value ? AppTheme.header : AppTheme.dayIdle)
+                .clipShape(RoundedRectangle(cornerRadius: 10))
+        }
+        .disabled(meal != nil)
+    }
+}
+
+private struct EditorTextField: View {
+    let placeholder: String
+    @Binding var text: String
+
+    var body: some View {
+        TextField(placeholder, text: $text)
+            .font(AppTheme.bodyFont)
+            .foregroundStyle(AppTheme.text)
+            .padding(14)
+            .background(AppTheme.card)
+            .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }

@@ -25,11 +25,14 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.DragHandle
-import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -53,9 +56,11 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
 import kotlin.math.roundToInt
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.helpercalendar.app.AppLanguage
@@ -510,44 +515,57 @@ private fun TaskEditorDialog(
             list.addAll(initial)
         }
     }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (task == null) t("week_add_task") else t("week_edit"), style = AppTheme.heading) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(value = text, onValueChange = { text = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_task_placeholder")) })
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("week_repeats_weekly"), style = AppTheme.body, modifier = Modifier.weight(1f))
-                    Switch(checked = repeats, onCheckedChange = { repeats = it })
-                }
-                if (repeats) {
-                    (0..6).forEach { index ->
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(weekdayLabel(index, t), style = AppTheme.caption, modifier = Modifier.weight(1f))
-                            Switch(checked = days[index], onCheckedChange = { days[index] = it })
-                        }
-                    }
-                }
-                if (error != null) {
-                    Text(error, style = AppTheme.caption.copy(color = Color.Red))
-                }
-                if (task != null) {
-                    TextButton(onClick = { onDelete(task) }, enabled = canWrite) {
-                        Text(t("week_delete_task"), style = AppTheme.caption.copy(color = Color.Red))
+    ThemedEditorDialog(
+        title = if (task == null) t("week_add_task") else t("week_edit"),
+        cancelLabel = t("common_cancel"),
+        saveLabel = if (canWrite) t("common_save") else t("week_saving"),
+        saveEnabled = text.trim().isNotEmpty() && canWrite,
+        onDismiss = onDismiss,
+        onSave = { onSave(task?.id, text, repeats, days.toList()) },
+    ) {
+        ThemedEditorField(value = text, onValueChange = { text = it }, placeholder = t("week_task_placeholder"))
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AppTheme.card, RoundedCornerShape(12.dp))
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(t("week_repeats_weekly"), style = AppTheme.body, modifier = Modifier.weight(1f))
+            Switch(
+                checked = repeats,
+                onCheckedChange = { repeats = it },
+                colors = SwitchDefaults.colors(checkedTrackColor = AppTheme.accent),
+            )
+        }
+        if (repeats) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AppTheme.card, RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                (0..6).forEach { index ->
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(weekdayLabel(index, t), style = AppTheme.caption, modifier = Modifier.weight(1f))
+                        Switch(
+                            checked = days[index],
+                            onCheckedChange = { days[index] = it },
+                            colors = SwitchDefaults.colors(checkedTrackColor = AppTheme.accent),
+                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(task?.id, text, repeats, days.toList()) },
-                enabled = text.trim().isNotEmpty() && canWrite,
-            ) { Text(if (canWrite) t("common_save") else t("week_saving")) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
-        },
-    )
+        }
+        if (error != null) {
+            Text(error, style = AppTheme.caption.copy(color = Color.Red))
+        }
+        if (task != null) {
+            TextButton(onClick = { onDelete(task) }, enabled = canWrite) {
+                Text(t("week_delete_task"), style = AppTheme.caption.copy(color = Color.Red))
+            }
+        }
+    }
 }
 
 @Composable
@@ -564,46 +582,119 @@ private fun MealEditorDialog(
     var dish by remember { mutableStateOf(meal?.dishOriginal ?: "") }
     var notes by remember { mutableStateOf(meal?.notesOriginal ?: "") }
     var mealTime by remember { mutableStateOf(meal?.mealTime ?: "") }
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text(if (meal == null) t("week_add_meal") else t("week_edit"), style = AppTheme.heading) },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    MealSlot.entries.forEach { option ->
-                        TextButton(
-                            onClick = { if (meal == null) slot = option },
-                            enabled = meal == null,
-                        ) {
-                            Text(
-                                t("meal_${option.wire}"),
-                                style = AppTheme.caption.copy(color = if (slot == option) AppTheme.accent else AppTheme.muted),
-                            )
-                        }
-                    }
+    ThemedEditorDialog(
+        title = if (meal == null) t("week_add_meal") else t("week_edit"),
+        cancelLabel = t("common_cancel"),
+        saveLabel = if (canWrite) t("common_save") else t("week_saving"),
+        saveEnabled = dish.trim().isNotEmpty() && canWrite,
+        onDismiss = onDismiss,
+        onSave = { onSave(meal, slot, dish, notes, mealTime) },
+    ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), modifier = Modifier.fillMaxWidth()) {
+            MealSlot.entries.forEach { option ->
+                val selected = slot == option
+                Text(
+                    t("meal_${option.wire}"),
+                    style = AppTheme.caption.copy(color = if (selected) Color.White else AppTheme.text),
+                    modifier = Modifier
+                        .weight(1f)
+                        .background(if (selected) AppTheme.header else AppTheme.dayIdle, RoundedCornerShape(10.dp))
+                        .clickable(enabled = meal == null) { slot = option }
+                        .padding(vertical = 10.dp),
+                    textAlign = TextAlign.Center,
+                )
+            }
+        }
+        ThemedEditorField(value = dish, onValueChange = { dish = it }, placeholder = t("week_dish_placeholder"))
+        ThemedEditorField(value = notes, onValueChange = { notes = it }, placeholder = t("week_meal_notes_placeholder"))
+        ThemedEditorField(value = mealTime, onValueChange = { mealTime = it }, placeholder = t("week_meal_time_placeholder"))
+        if (error != null) {
+            Text(error, style = AppTheme.caption.copy(color = Color.Red))
+        }
+        if (meal != null) {
+            TextButton(onClick = { onDelete(meal) }, enabled = canWrite) {
+                Text(t("week_delete_meal"), style = AppTheme.caption.copy(color = Color.Red))
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemedEditorDialog(
+    title: String,
+    cancelLabel: String,
+    saveLabel: String,
+    saveEnabled: Boolean,
+    onDismiss: () -> Unit,
+    onSave: () -> Unit,
+    content: @Composable () -> Unit,
+) {
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(AppTheme.background, RoundedCornerShape(16.dp)),
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(AppTheme.header, RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp))
+                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                TextButton(onClick = onDismiss) {
+                    Text(cancelLabel, style = AppTheme.caption.copy(color = Color.White))
                 }
-                OutlinedTextField(value = dish, onValueChange = { dish = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_dish_placeholder")) })
-                OutlinedTextField(value = notes, onValueChange = { notes = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_meal_notes_placeholder")) })
-                OutlinedTextField(value = mealTime, onValueChange = { mealTime = it }, textStyle = AppTheme.body, placeholder = { Text(t("week_meal_time_placeholder")) })
-                if (error != null) {
-                    Text(error, style = AppTheme.caption.copy(color = Color.Red))
-                }
-                if (meal != null) {
-                    TextButton(onClick = { onDelete(meal) }, enabled = canWrite) {
-                        Text(t("week_delete_meal"), style = AppTheme.caption.copy(color = Color.Red))
-                    }
+                Text(
+                    title,
+                    style = AppTheme.heading.copy(color = Color.White),
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = onSave, enabled = saveEnabled) {
+                    Text(saveLabel, style = AppTheme.caption.copy(color = Color.White.copy(alpha = if (saveEnabled) 1f else 0.45f)))
                 }
             }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onSave(meal, slot, dish, notes, mealTime) },
-                enabled = dish.trim().isNotEmpty() && canWrite,
-            ) { Text(if (canWrite) t("common_save") else t("week_saving")) }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) { Text(t("common_cancel")) }
-        },
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                content()
+                Button(
+                    onClick = onSave,
+                    enabled = saveEnabled,
+                    modifier = Modifier.fillMaxWidth(),
+                    colors = ButtonDefaults.buttonColors(containerColor = AppTheme.header),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    Text(saveLabel, style = AppTheme.body.copy(color = Color.White), modifier = Modifier.padding(vertical = 6.dp))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemedEditorField(
+    value: String,
+    onValueChange: (String) -> Unit,
+    placeholder: String,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onValueChange,
+        modifier = Modifier.fillMaxWidth(),
+        textStyle = AppTheme.body,
+        placeholder = { Text(placeholder, style = AppTheme.caption) },
+        shape = RoundedCornerShape(12.dp),
+        colors = OutlinedTextFieldDefaults.colors(
+            focusedContainerColor = AppTheme.card,
+            unfocusedContainerColor = AppTheme.card,
+            focusedBorderColor = AppTheme.accent,
+            unfocusedBorderColor = AppTheme.dayIdle,
+            cursorColor = AppTheme.accent,
+        ),
     )
 }
 
