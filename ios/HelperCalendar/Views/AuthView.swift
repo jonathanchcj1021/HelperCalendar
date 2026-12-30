@@ -163,13 +163,15 @@ struct AuthView: View {
 }
 
 struct PrimaryButtonStyle: ButtonStyle {
+    @Environment(\.isEnabled) private var isEnabled
+
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(AppTheme.bodyFont)
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .padding(.vertical, 14)
-            .background(AppTheme.header.opacity(configuration.isPressed ? 0.8 : 1))
+            .background(AppTheme.header.opacity(!isEnabled ? 0.45 : (configuration.isPressed ? 0.8 : 1)))
             .clipShape(RoundedRectangle(cornerRadius: 12))
     }
 }
